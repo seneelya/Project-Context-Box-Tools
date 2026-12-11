@@ -8,10 +8,17 @@ import re
 from typing import Dict, List, Set, Tuple
 
 from ..core import LanguageHandler
+from ..ts_paths import expand_alias
 
 # ESM/NodeNext: an import path may carry a .js extension while the file on disk is .ts
 # (`import x from "./util.js"` → util.ts). Strip these before matching/resolving.
 _MODULE_EXTS = {".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx"}
+
+
+def _drop_module_ext(path: str) -> str:
+    """Strip ONLY a real module extension: `users.service` keeps `.service` (NestJS-style names)."""
+    root, ext = os.path.splitext(path)
+    return root if ext.lower() in _MODULE_EXTS else path
 
 
 class TypeScriptHandler(LanguageHandler):
@@ -128,10 +135,19 @@ class TypeScriptHandler(LanguageHandler):
         ):
             consumer_dir = os.path.dirname(os.path.abspath(consumer_filepath))
             resolved_abs = os.path.normpath(os.path.join(consumer_dir, imported_specifier))
-            resolved_root, _ = os.path.splitext(resolved_abs)
-            target_root, _ = os.path.splitext(os.path.normpath(os.path.abspath(target_filepath)))
+            resolved_root = _drop_module_ext(resolved_abs)
+            target_root = _drop_module_ext(os.path.normpath(os.path.abspath(target_filepath)))
             if os.path.normcase(resolved_root) == os.path.normcase(target_root):
                 return True
+        # tsconfig alias ('@/core/x'): resolve through `paths`/`baseUrl`, compare to the target path
+        if consumer_filepath and target_filepath and not imported_specifier.startswith("."):
+            target_root = os.path.normcase(_drop_module_ext(os.path.normpath(os.path.abspath(target_filepath))))
+            for base in expand_alias(imported_specifier, os.path.dirname(os.path.abspath(consumer_filepath))):
+                if os.path.normcase(_drop_module_ext(base)) == target_root:
+                    return True
+                # directory import -> its index file
+                if os.path.normcase(os.path.join(base, "index")) == target_root:
+                    return True
         # Candidate spellings of the specifier: as-is, slash-normalized, and with a trailing
         # module extension stripped (`./util.js` → `./util`, to match extensionless target names).
         specs = {imported_specifier, imported_specifier.replace("\\", "/")}

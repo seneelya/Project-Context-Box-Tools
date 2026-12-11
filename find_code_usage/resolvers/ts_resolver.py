@@ -17,6 +17,7 @@ import re
 from typing import List, Set
 
 from ..core import ImportInfo, ImportResolver
+from ..ts_paths import expand_alias
 
 
 class TypeScriptResolver(ImportResolver):
@@ -272,12 +273,19 @@ class TypeScriptResolver(ImportResolver):
 
         Returns None if the module is outside project_root or cannot be found.
         """
-        # Ignore bare specifiers (external packages like 'lodash', 'react')
-        if not specifier.startswith(("./", "../")):
-            return None
+        if specifier.startswith(("./", "../")):
+            bases = [os.path.normpath(os.path.join(importing_dir, specifier))]
+        else:
+            # tsconfig `paths`/`baseUrl` alias ('@/core/x'); anything else is an external
+            # package ('lodash', 'react') and is ignored. File must exist inside the project.
+            bases = expand_alias(specifier, importing_dir)
+        for base_candidate in bases:
+            found = self._find_file(base_candidate, project_root)
+            if found:
+                return found
+        return None
 
-        base_candidate = os.path.normpath(os.path.join(importing_dir, specifier))
-
+    def _find_file(self, base_candidate: str, project_root: str) -> str | None:
         candidates = [base_candidate]  # 1. exact (specifier already carries a real extension)
 
         # 2. ESM/NodeNext: specifier ends in .js/.mjs/... but the file on disk is .ts/.tsx —
