@@ -14,6 +14,10 @@ file's top level, at least half of the direct child sections carry a typed callo
 type, anywhere in the section's own body before the next heading). Not every section needs one, so
 the check is by share, not per section. Code fences are skipped; a plain `> quote` does not count.
 
+**Folders left out:** `CONFIG__TOOLS.DOC_SKIP`, a list of paths/globs relative to the HQ
+(`"TRACKER"`, `"plans/done"`, `"Role__*.md"`). It applies when a folder is expanded; what you name
+directly is always checked. `--no-skip` turns it off. `check_doc_names` reads the same list.
+
 Output: `BAD <file>: looks like this file has problems with its summaries`, then one line per block
 below the share (`L<line> <title>: k of n child sections have a callout`). Exit 0 all pass, 1 a
 file has problems, 2 a path not found.

@@ -407,7 +407,10 @@ def _resolve_entry_identities(new_syms, op, report):
         # этого каждая перештамповка считала запись изменённой и добавляла маркер (2026-10-11).
         if desc and old.get("sig") != _h4_raw_text(f"#### `{sig}`"):
             desc = [_MARK_SIG_CHANGED + desc[0]] + desc[1:]
-        resolved[name] = desc if desc else None
+        if old.get("bare") and old.get("sig") == _h4_raw_text(f"#### `{sig}`"):
+            resolved[name] = []       # stays without a line; a changed signature reopens the slot
+        else:
+            resolved[name] = desc if desc else None
 
     leftover_new = [(name, group) for name, group, _sig in new_syms if resolved.get(name) is None]
     leftover_old = [nm for nm in old_entries if nm not in used_old and old_entries[nm]["desc"]]
@@ -451,7 +454,9 @@ def _parse_entries(body, P, lang=None):
                 and not ln.strip().startswith("condition: ")   # C/C++ `#if` fact (Plan08)
                 and not ln.lstrip().startswith("- ")]  # `- ` = метод (факт), не проза
         if cur["name"]:
-            P["entries"][cur["name"]] = {"desc": desc, "block": block, "sig": cur["sig"], "group": cur["group"]}
+            P["entries"][cur["name"]] = {"desc": desc, "block": block, "sig": cur["sig"], "group": cur["group"],
+                                       # slot deleted on purpose (Guide__MakeCard: "the name says it all")
+                                       "bare": not desc and not any(_is_ph(ln) for ln in block[1:])}
 
 
 def _cells_raw(row):
@@ -749,7 +754,7 @@ def build_card(project_root, file, old_prose=None, report=None, cards_dir=None):
         if desc:
             lines.extend(desc)
             report["preserved_entries"].append(name)
-        else:
+        elif desc is None:
             lines.append(DIRECTIVE_DESC)
             if old_prose is not None:
                 report["new_entries"].append(name)

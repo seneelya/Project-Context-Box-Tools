@@ -25,6 +25,8 @@ import re
 import sys
 from pathlib import Path
 
+from check_doc_info import config_skip, files_of
+
 # The hardcoded rule (no config yet).
 CODE_EXT = {'.h', '.hpp', '.hh', '.c', '.cc', '.cpp', '.cxx', '.cu', '.cuh', '.comp', '.glsl', '.vert', '.frag',
             '.geom', '.tesc', '.tese', '.py', '.js', '.mjs', '.ts', '.tsx', '.jsx', '.cs', '.cmake', '.txt', '.bat',
@@ -32,11 +34,10 @@ CODE_EXT = {'.h', '.hpp', '.hh', '.c', '.cc', '.cpp', '.cxx', '.cu', '.cuh', '.c
 FILE_EXT = CODE_EXT | {'.md', '.html', '.css', '.spv', '.exe', '.dll', '.csv', '.npz'}   # what makes a token a file
 ALWAYS_SKIP = {'.git', '__pycache__', 'node_modules', '__HQ'}
 MIN_LEN = 3                # shorter names are not checked
-DOC_GLOB = '*.md'
 
 TOOLS_DIR = Path(__file__).resolve().parent
 IDENT = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
-IGNORE_NOTE = re.compile(r'<!--\s*check_doc_names:\s*ignore\s+([^>]*?)-->')
+IGNORE_NOTE = re.compile(r'<!--\s*check_doc_names:\s*ignore\s+(.*?)-->')
 # A placeholder N / n of a series: TASKn.md, bench_roundN.cpp, contact_testsN, CONTACT_TESTN_NO_MAIN.
 PLACEHOLDER = re.compile(r'(?<=[a-z_])N(?=[._*/]|$)|(?<=[A-Z])n(?=[._*]|$)|(?<=[A-Z])N(?=_)')
 
@@ -116,18 +117,6 @@ def name_found(name, words, stems):
     return False
 
 
-def docs_of(args):
-    for a in args:
-        p = Path(a)
-        if p.is_dir():
-            yield from sorted(p.rglob(DOC_GLOB))
-        elif p.is_file():
-            yield p
-        else:
-            print(f'not found: {a}', file=sys.stderr)
-            sys.exit(2)
-
-
 def main():
     ap = argparse.ArgumentParser(
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -143,11 +132,14 @@ rough, not a proof:
   are not checked. Silence false alarms per doc, anywhere in it (invisible when rendered):
       <!-- check_doc_names: ignore r_apo FLT_MAX -->
 
+skipped: CONFIG__TOOLS.DOC_SKIP when a FOLDER is expanded, as in check_doc_info (--no-skip: off).
+
 exit: 0 nothing reported, 1 something not found, 2 bad arguments.
 more: check_doc_names__TLDR.md''')
     ap.add_argument('paths', nargs='+', help='markdown docs or directories')
     ap.add_argument('--root', help='the sources (default: CONFIG__TOOLS.PROJECT_ROOT)')
     ap.add_argument('--hq', help='the HQ whose files a doc may name (default: the folder above this tool)')
+    ap.add_argument('--no-skip', action='store_true', help='ignore CONFIG__TOOLS.DOC_SKIP')
     a = ap.parse_args()
     root, skip = config_root()
     if a.root:
@@ -171,7 +163,7 @@ more: check_doc_names__TLDR.md''')
     print(f'ROUGH check: {len(code)} code files under {root}, files of {hq} '
           '(a name in a comment passes; math symbols alarm)')
     bad = 0
-    for doc in docs_of(a.paths):
+    for doc in files_of(a.paths, () if a.no_skip else config_skip()):
         text = doc.read_text(encoding='utf-8', errors='replace')
         ignore = set(' '.join(IGNORE_NOTE.findall(text)).split())
         doc_rel = [f.relative_to(doc.parent).as_posix() for f in walk(doc.parent, {'.git'}, lambda f: True)]

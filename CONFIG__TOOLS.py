@@ -127,6 +127,22 @@ BLACKLIST_DIRS = [
 ]
 
 # ---------------------------------------------------------------------------
+# DOC_SKIP: what check_doc_info / check_doc_names leave out when they expand a FOLDER.
+# Paths or globs relative to the HQ; an entry covers the file or the whole folder. What is named
+# on the command line directly is always checked; --no-skip ignores the list.
+# ---------------------------------------------------------------------------
+DOC_SKIP = [
+    # Not prose of ours to polish: generated, vendored, raw.
+    "__map", "tools", "temp", "recon/subjects", "recon/draft-research", "recon/superseded",
+    # History: written once, never rewritten.
+    "TRACKER", "reports", "attic", "plans/done", "plans/superseded", "plans/deferred/done",
+    "ACHTUNG/superseded",
+    # The template's own files: a deploy overwrites them, fix them in ProjectStarter.
+    "guides", "Role__*.md", "START.md", "CONTEXT_RESTORE.md", "WORKFLOW.md",
+    "RULE_sessionRestore.md", "RITUAL__session_end.md",
+]
+
+# ---------------------------------------------------------------------------
 # WHITELIST_DIRS: allowed directories for file operations (absolute paths).
 # If a tool resolves a file path that is NOT under any of these dirs, it will be blocked.
 # Use ["*"] as default to allow all paths (no restriction).

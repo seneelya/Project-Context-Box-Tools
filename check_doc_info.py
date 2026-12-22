@@ -10,17 +10,21 @@ get_codeblock finds it). A file that breaks the rule anywhere is reported:
 Usage:
     python check_doc_info.py <file.md | dir> [...]     # dirs: every *.md below them
     python check_doc_info.py docs --all                 # also list the files that pass
+    python check_doc_info.py __HQ                       # minus CONFIG__TOOLS.DOC_SKIP (--no-skip: all)
 
 Exit code: 0 all files pass, 1 a file has problems, 2 bad arguments.
 """
 import argparse
+import fnmatch
+import os
 import re
 import sys
 from pathlib import Path
 
-# The hardcoded rule (no config yet).
+# The hardcoded rule; which folders to leave out is the project's: CONFIG__TOOLS.DOC_SKIP.
 MIN_SHARE = 0.5            # at least this share of a block's children carry a callout
 FILE_GLOB = '*.md'         # what a directory argument expands to (recursively)
+HQ = Path(__file__).resolve().parent.parent
 
 HEADING = re.compile(r'^(#{1,6})\s+(.*?)\s*#*\s*$')
 FENCE = re.compile(r'^\s*(```|~~~)')
@@ -74,11 +78,40 @@ def problems(root):
     return out
 
 
-def files_of(args):
+def config_skip():
+    """CONFIG__TOOLS.DOC_SKIP: paths/globs relative to the HQ; no config or no key -> nothing skipped."""
+    sys.path.insert(0, str(HQ / 'tools'))
+    try:
+        import CONFIG__TOOLS as cfg
+        return [s.strip('/') for s in getattr(cfg, 'DOC_SKIP', [])]
+    except Exception:
+        return []
+
+
+def skipped(path, skip):
+    """The DOC_SKIP entry that covers `path` (itself or a folder above it), or None."""
+    try:
+        parts = path.resolve().relative_to(HQ).parts
+    except ValueError:                                    # outside the HQ: the list does not apply
+        return None
+    for i in range(1, len(parts) + 1):
+        for s in skip:
+            if fnmatch.fnmatchcase('/'.join(parts[:i]), s) and s.count('/') == i - 1:
+                return s
+    return None
+
+
+def files_of(args, skip=()):
+    """Files as given + every *.md below the folders, minus `skip`. What is named directly always
+    counts: a skipped file, or a folder inside a skipped one, is checked when asked for by name."""
     for a in args:
         p = Path(a)
         if p.is_dir():
-            yield from sorted(p.rglob(FILE_GLOB))
+            use = () if skipped(p, skip) else skip
+            for dp, dn, fn in os.walk(p):
+                dn[:] = sorted(d for d in dn if not skipped(Path(dp) / d, use))
+                yield from (Path(dp) / f for f in sorted(fn)
+                            if fnmatch.fnmatch(f, FILE_GLOB) and not skipped(Path(dp) / f, use))
         elif p.is_file():
             yield p
         else:
@@ -100,13 +133,17 @@ def main():
 why: get_codeblock --outline shows the callout after the title, so the outline reads as an
   annotated table of contents (Guide__Doc, Guide__Outline).
 
+skipped: CONFIG__TOOLS.DOC_SKIP (paths/globs from the HQ) when a FOLDER is expanded; a file or
+  folder named directly is always checked; --no-skip turns the list off.
+
 exit: 0 all files pass, 1 a file has problems, 2 a path not found.
 more: check_doc_info__TLDR.md''')
     ap.add_argument('paths', nargs='+', help='markdown files or directories')
     ap.add_argument('--all', action='store_true', help='also list the files that pass')
+    ap.add_argument('--no-skip', action='store_true', help='ignore CONFIG__TOOLS.DOC_SKIP')
     a = ap.parse_args()
     bad = 0
-    for f in files_of(a.paths):
+    for f in files_of(a.paths, () if a.no_skip else config_skip()):
         found = problems(parse(f.read_text(encoding='utf-8', errors='replace')))
         if not found:
             if a.all:
