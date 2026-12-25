@@ -345,10 +345,13 @@ class Tree:
         return cpp_config(self.root)
 
     def __init__(self, project_root: str):
-        from .core import collect_files
+        from .core import collect_files, Listing
         self.root = os.path.abspath(project_root)
         self.cfg = self._config()
-        self.files = [os.path.abspath(p) for p in collect_files(self.root, self.EXTS)]
+        # the walk's listing answers _exists and the cache's mtime+size (Plan15: no per-file stat)
+        self.listing = Listing()
+        self.files = [os.path.abspath(p)
+                      for p in collect_files(self.root, self.EXTS, listing=self.listing)]
         self.fileset = {os.path.normcase(p) for p in self.files}
         self.by_base: Dict[str, List[str]] = {}
         for p in self.files:
@@ -371,7 +374,10 @@ class Tree:
             return True
         hit = self._isfile.get(k)
         if hit is None:
-            hit = self._isfile[k] = os.path.isfile(p)
+            hit = self.listing.is_file(p)
+            if hit is None:   # outside the walked folders (skipped dir, outside the root)
+                hit = os.path.isfile(p)
+            self._isfile[k] = hit
         return hit
 
     def resolve(self, including_abs: str, inc: Include) -> Tuple[Optional[str], str]:
@@ -407,6 +413,7 @@ class Tree:
             # redone — it depends on the set of files and CPP_INCLUDE_DIRS, and is cheap.
             from .scan_cache import ScanCache, source_version
             cache = ScanCache(self.root, self.CACHE, source_version(__file__))
+            cache.stat_hint = self.listing.stats
             fwd = {}
             for p in self.files:
                 d = cache.get(p)

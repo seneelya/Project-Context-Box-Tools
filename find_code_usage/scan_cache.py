@@ -96,6 +96,9 @@ class ScanCache:
         self.touched: Dict[str, list] = {}
         self.hits = self.misses = 0
         self._fps: Optional[Dict[str, str]] = None
+        # {normcased abs: (mtime_ns, size)} from the caller's directory walk (Plan15): the same
+        # numbers os.stat would give, without one stat per file outside git
+        self.stat_hint: Dict[str, tuple] = {}
         self._dirty = False
         if self.enabled:
             self._load()
@@ -117,9 +120,13 @@ class ScanCache:
     def fingerprint(self, abs_path: str) -> Optional[str]:
         if self._fps is None:
             self._fps = git_fingerprints(self.root) if self.enabled else {}
-        fp = self._fps.get(os.path.normcase(os.path.abspath(abs_path)))
+        k = os.path.normcase(os.path.abspath(abs_path))
+        fp = self._fps.get(k)
         if fp:
             return fp
+        h = self.stat_hint.get(k)
+        if h is not None:
+            return f"m{h[0]}:{h[1]}"
         try:
             s = os.stat(abs_path)
         except OSError:

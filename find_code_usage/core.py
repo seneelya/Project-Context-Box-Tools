@@ -79,36 +79,149 @@ def _root_blacklist(project_root: str):
             for e in (r.overrides["BLACKLIST_DIRS"] or []) if isinstance(e, str)} - {"", ".", ".."}
 
 
-def collect_files(project_root: str, extensions: Set[str], test_dirs: List[str] = None, tests_only: bool = False) -> List[str]:
+class Listing:
+    """What one `collect_files` walk saw (Plan15): answers "is this a file?" and "mtime+size" from
+    the directory listing instead of one `os.stat` / `os.path.isfile` per path — on Windows each
+    such call costs ~0.15-0.3 ms, and the listing already carries the same data.
+
+    dirs    — normcased abs paths of directories whose entries were read in full;
+    subdirs — normcased abs paths of their entries that are directories (walked or skipped);
+    files   — normcased abs paths of their entries that are files (`DirEntry.is_file()`);
+    stats   — {normcased abs file: (st_mtime_ns, st_size)} for the collected files only."""
+
+    def __init__(self):
+        self.dirs: Set[str] = set()
+        self.subdirs: Set[str] = set()
+        self.files: Set[str] = set()
+        self.stats: Dict[str, Tuple[int, int]] = {}
+
+    def is_file(self, path: str) -> Optional[bool]:
+        """True/False from the listing; None = the listing can't tell (caller asks the disk).
+
+        The deepest read-in-full ancestor A decides: the path is A itself's entry -> files says;
+        the next component under A is not an entry of A -> nothing there, False; it is a file ->
+        a file has no children, False; it is a directory the walk skipped -> None.
+        Names Windows maps to another file (8.3 short names `~`, streams `:`, a trailing dot or
+        space) are never answered from the listing."""
+        k = os.path.normcase(os.path.abspath(path))
+        if k in self.files:
+            return True
+        below = []
+        cur = k
+        while cur not in self.dirs:
+            head, name = os.path.split(cur)
+            if not name or head == cur:
+                return None   # no read ancestor: outside the walked tree
+            below.append(name)
+            cur = head
+        if not below:
+            return None   # the path is a walked directory itself -> not a file; let the disk say
+        for name in below:
+            if "~" in name or ":" in name or name[-1] in ". ":
+                return None
+        first = os.path.join(cur, below[-1])
+        if len(below) == 1:
+            return False   # an entry of A that is not a file (or no entry at all)
+        if first in self.subdirs:
+            return None    # a directory the walk did not enter (skipped, symlink)
+        return False       # no such directory in A, or A's entry is a file
+
+
+def _walk(top: str):
+    """`os.walk(top)` (topdown, no onerror, followlinks=False) yielding (dirpath, dirnames,
+    filenames, entries): the same order and the same skips, plus the DirEntry of every name so the
+    caller reads is_file / stat from the listing. `dirnames` may be pruned in place, as with
+    os.walk."""
+    stack = [os.fspath(top)]
+    while stack:
+        top = stack.pop()
+        dirs, nondirs, entries = [], [], {}
+        try:
+            it = os.scandir(top)
+        except OSError:
+            continue
+        broken = False
+        with it:
+            while True:
+                try:
+                    entry = next(it)
+                except StopIteration:
+                    break
+                except OSError:
+                    broken = True
+                    break
+                try:
+                    is_dir = entry.is_dir()
+                except OSError:
+                    is_dir = False
+                (dirs if is_dir else nondirs).append(entry.name)
+                entries[entry.name] = entry
+        if broken:
+            continue
+        yield top, dirs, nondirs, entries
+        for name in reversed(dirs):
+            e = entries.get(name)
+            try:
+                link = e.is_symlink() if e is not None else os.path.islink(os.path.join(top, name))
+            except OSError:
+                link = False
+            if not link:
+                stack.append(os.path.join(top, name))
+
+
+def collect_files(project_root: str, extensions: Set[str], test_dirs: List[str] = None,
+                  tests_only: bool = False, listing: Optional[Listing] = None) -> List[str]:
     """Recursively collect files with given extensions under project_root.
-    
+
     Args:
         project_root: Root directory to scan
         extensions: File extensions to include (e.g. {'.py'})
         test_dirs: List of test directories relative to project_root (excluded by default)
         tests_only: If True, only include files from test_dirs
+        listing: if given, filled with what the walk saw (`Listing`) — no extra disk calls
     """
     root_path = Path(project_root).resolve()
-    test_paths = [root_path / d for d in (test_dirs or [])]
+    # existence checked once, not per walked directory (the tree doesn't change under one walk)
+    test_paths = [tp for tp in (root_path / d for d in (test_dirs or [])) if tp.exists()]
     global _ROOT_BLACKLIST
     _ROOT_BLACKLIST = _root_blacklist(str(root_path))
     result = []
-    for dirpath, dirnames, filenames in os.walk(root_path):
+    for dirpath, dirnames, filenames, entries in _walk(root_path):
+        dirnames_all = list(dirnames)
         dirnames[:] = [d for d in dirnames if should_include_dir(d)]
+        if listing is not None:
+            dkey = os.path.normcase(os.path.abspath(dirpath))
+            listing.dirs.add(dkey)
+            for dname in dirnames_all:
+                listing.subdirs.add(os.path.join(dkey, os.path.normcase(dname)))
+            for fname in filenames:
+                try:
+                    if entries[fname].is_file():
+                        listing.files.add(os.path.join(dkey, os.path.normcase(fname)))
+                except OSError:
+                    pass
         current = Path(dirpath)
-        
+
         # Check if this directory is a test directory
-        is_in_test = any(current.is_relative_to(tp) for tp in test_paths if tp.exists())
-        
+        is_in_test = any(current.is_relative_to(tp) for tp in test_paths)
+
         # Filter logic: exclude tests by default, include only with tests_only
         if tests_only and not is_in_test:
             continue
         elif not tests_only and is_in_test:
             continue
-            
+
         for fname in sorted(filenames):
             if any(fname.endswith(ext) for ext in extensions):
-                result.append(str(current / fname))
+                path = str(current / fname)
+                result.append(path)
+                if listing is not None:
+                    try:
+                        st = entries[fname].stat()
+                        listing.stats[os.path.normcase(os.path.abspath(path))] = (
+                            st.st_mtime_ns, st.st_size)
+                    except OSError:
+                        pass
     return result
 
 
