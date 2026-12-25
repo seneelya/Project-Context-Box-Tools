@@ -39,7 +39,10 @@ scan (C/C++: the include tree from the scan cache, ~0.5 s on llama.cpp) files WI
 `--file` slice as nodes marked `(no card)`, with edges and `#if` conditions from the source — so
 `used-by` is the whole tree, not just the stamped zone. More than 8 such files in one list fold by
 folder (`+44 without card (by folder): tests 8, ggml/src/ggml-cpu 5, …`). A file without a card can
-be the center too. Overview views (`tree`, `depth`, `--cycles`, `--discrepancies`) stay card-only —
+be the center too. A carded file keeps its card's edges; its card lines that point at a file
+without a card land on that file's node (REQ-027: exact path, else a unique basename, inside the
+line's root; `#if` kind and `--flags` apply) — the same for `pair:` and Runtime seam targets. So a
+card's `uses` and an uncarded file's `used-by` both show those edges. Overview views (`tree`, `depth`, `--cycles`, `--discrepancies`) stay card-only —
 there "a source without a card" is the *pending* finding. `--json` adds `no_card: [...]`.
 
 **`--discrepancies`** = coverage audit of the card layer against the source tree:

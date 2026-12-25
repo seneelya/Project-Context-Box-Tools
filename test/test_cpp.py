@@ -290,6 +290,42 @@ def test_graph_source_nodes():
         check("fold_by_folder: adaptive", fold_by_folder(["a/b/x.c", "a/b/y.c", "c/z.c"]) == "a/b 2, c 1")
 
 
+def test_graph_resolve_pending():
+    """REQ-027: a carded file's deps on files WITHOUT cards are placed on the source nodes."""
+    from graph_from_cards import add_source_nodes, file_zone, format_file_zone, resolve_pending
+    reg, cuda, vk = "ggml/src/ggml-backend-reg.cpp", "ggml/include/ggml-cuda.h", "ggml/include/ggml-vulkan.h"
+    with tempfile.TemporaryDirectory() as d:
+        cards = Path(d)
+        mic._stamp_all(_PR, force=False, cards_dir=str(cards), paths=[reg, "ggml/include/ggml.h"])
+        g = build_graph(cards)
+        before = list(g["nodes"][reg]["deps"])
+        n_unres = len(g["unresolved"])
+        check("pending: card-only pass loses deps on uncarded files",
+              cuda not in before and any(nid == reg for nid, _r in g["unresolved"]))
+        add_source_nodes(g, Path(_PR))
+        check("pending: add_source_nodes alone does not bring them back", cuda not in g["nodes"][reg]["deps"])
+        placed = resolve_pending(g)
+        n = g["nodes"][reg]
+        check("pending: deps placed on nodes without cards", placed > 0 and cuda in n["deps"] and vk in n["deps"])
+        check("pending: card-resolved edges unchanged", set(before) <= set(n["deps"]))
+        check("pending: #if kind kept", n["dep_conds"].get(cuda) == "GGML_USE_CUDA")
+        check("pending: placed refs leave unresolved", len(g["unresolved"]) == n_unres - placed
+              and not any(nid == reg for nid, _r in g["unresolved"]))
+        txt = format_file_zone(g, file_zone(g, reg, 1), 0)
+        check("pending: uses shows (no card)", f"{cuda} (no card) [if GGML_USE_CUDA]" in txt)
+        z = file_zone(g, cuda, 1)
+        check("pending: uncarded center gets its carded includer in used-by", reg in z["up"])
+        g2 = build_graph(cards, ["GGML_USE_VULKAN"])
+        add_source_nodes(g2, Path(_PR), ["GGML_USE_VULKAN"])
+        resolve_pending(g2, ["GGML_USE_VULKAN"])
+        d2 = g2["nodes"][reg]["deps"]
+        check("pending: --flags apply to placed deps", cuda not in d2 and vk in d2
+              and vk not in g2["nodes"][reg]["dep_conds"])
+        g3 = build_graph(cards)
+        check("pending: without source nodes nothing to place", resolve_pending(g3) == 0
+              and cuda not in g3["nodes"][reg]["deps"])
+
+
 def test_evaluator_and_cells():
     ev = flag_evaluator(["GGML_USE_CUDA", "GGML_USE_VULKAN", "!NDEBUG"])
     check("on", ev.run("GGML_USE_CUDA") is True)
@@ -662,6 +698,7 @@ def main():
     test_merge_and_validate()
     test_zone_and_graph()
     test_graph_source_nodes()
+    test_graph_resolve_pending()
     test_evaluator_and_cells()
     test_consumers_folding()
     test_flags_skip_numbers()

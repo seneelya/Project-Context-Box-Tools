@@ -151,6 +151,21 @@ def main():
         main_card = mp / "backends" / "_http.py.md"
         check("stamp: default root keeps the old place", rc == 0 and main_card.is_file(), (rc, err))
 
+        # --- REQ-027: a card's dep on a file of its root WITHOUT a card (vec.hpp: preview only) ----
+        rc, out, err = run(hq, "graph_from_cards.py", "--file", "lab:src/vec.cpp", "--json")
+        z = json.loads(out) if rc == 0 else {}
+        check("graph --file: card dep on an uncarded file of the 2nd root is placed (`lab:` id)",
+              "lab:include/lab/vec.hpp" in z.get("downstream", []) and "lab:include/lab/vec.hpp" in z.get("no_card", []),
+              (rc, out[:800], err))
+        rc, out, err = run(hq, "graph_from_cards.py", "--file", "lab:include/lab/vec.hpp", "--json")
+        z = json.loads(out) if rc == 0 else {}
+        check("graph --file: uncarded center of the 2nd root -> carded includer in used-by",
+              "lab:src/vec.cpp" in z.get("upstream", []) and "lab:include/lab/world.hpp" in z.get("upstream", []),
+              (rc, out[:800], err))
+        rc, out, err = run(hq, "graph_from_cards.py", "--file", "lab:src/vec.cpp", "--json", "--cards-only")
+        z = json.loads(out) if rc == 0 else {}
+        check("graph --file --cards-only: stays card-only", rc == 0 and z.get("downstream") == [], (rc, out[:800], err))
+
         # --- --all: the default root only; `@lab` -> the 2nd root, its own STAMP_DIRS/LANGUAGE --
         rc, out, err = run(hq, "make_interface_card.py", "--all")
         check("--all: default root, no ORPHAN for the other root's cards", rc == 0 and "ORPHAN" not in err
