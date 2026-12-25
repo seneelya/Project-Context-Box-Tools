@@ -567,6 +567,12 @@ def build_graph(cards_dir, flags=None, roots=None, skip=()):
             r, rest = roots.resolve_ref(tok.strip(), root_of[nid])
             hit = _resolve_tok(rest, ids_r[r.name], base_r[r.name])
             return r.prefix + hit if hit else None
+
+        def ref_split(raw, nid):
+            parts = raw.split()
+            tok = parts[0] if parts else raw
+            r, rest = roots.resolve_ref(tok.strip(), root_of[nid])
+            return r.prefix, rest
     else:
         # карточка = '<name>.<ext>.md' (в stem есть точка); отсекает отчёты вроде _cards_summary_report.md
         cards = [p for p in (card_files(cards_dir, skip) if skip else cards_dir.rglob("*.md")) if "." in p.stem]
@@ -583,10 +589,17 @@ def build_graph(cards_dir, flags=None, roots=None, skip=()):
         def resolve(raw, nid):
             return _resolve_tok(raw, ids, by_base)
 
+        def ref_split(raw, nid):
+            return "", raw
+
     ev = flag_evaluator(flags) if flags else None
     flag_info = {"flags": list(flags or []), "dropped": [], "unknown": []}
     nodes = {}
     unresolved = []
+    # REQ-027: what this card-only pass could not place, with what `resolve_pending` needs to
+    # place it later on nodes without cards: ("dep", nid, raw, kind) / ("pair", nid, raw, None) /
+    # ("seam", nid, raw, seam index)
+    pending = []
     for nid, c in parsed.items():
         deps = set()
         conds = {}                               # dep -> #if expression; absent = unconditional
@@ -595,6 +608,7 @@ def build_graph(cards_dir, flags=None, roots=None, skip=()):
             resolved = resolve(raw, nid)
             if not resolved:
                 unresolved.append((nid, raw))
+                pending.append(("dep", nid, raw, kind))
                 continue
             cond = edge_condition(kind)
             if cond is None:
@@ -607,12 +621,20 @@ def build_graph(cards_dir, flags=None, roots=None, skip=()):
         _apply_flags(nid, deps, conds, ev, flag_info)
         deps.discard(nid)
         conds.pop(nid, None)
-        pair = [p for p in (resolve(r, nid) for r in c.get("pairs_raw", [])) if p and p != nid]
+        pair = []
+        for r in c.get("pairs_raw", []):
+            p = resolve(r, nid)
+            if p is None:
+                pending.append(("pair", nid, r, None))
+            elif p != nid:
+                pair.append(p)
 
         seams = []
         for row in c["seams_raw"]:
             target_id = resolve(row["target"], nid)
-            if target_id == nid:
+            if target_id is None:
+                pending.append(("seam", nid, row["target"], len(seams)))
+            elif target_id == nid:
                 target_id = None   # self-reference — не ребро, как и в deps (deps.discard(nid))
             seams.append({**row, "target_id": target_id})
         nodes[nid] = {"summary": c["summary"], "deps": sorted(deps), "seams": seams,
@@ -623,7 +645,94 @@ def build_graph(cards_dir, flags=None, roots=None, skip=()):
         for d in n["deps"]:
             if d in indeg:
                 indeg[d] += 1
-    return {"nodes": nodes, "indeg": indeg, "unresolved": unresolved, "flag_info": flag_info}
+    return {"nodes": nodes, "indeg": indeg, "unresolved": unresolved, "flag_info": flag_info,
+            "pending": pending, "ref_split": ref_split,
+            "prefixes": [r.prefix for r in roots.all] if roots is not None and roots.multi else [""]}
+
+
+def resolve_pending(graph, flags=None):
+    """REQ-027: after `add_source_nodes`, place the card references the card-only pass left
+    unresolved (deps, pairs, seam targets) on ALL graph nodes — files without cards included.
+    Only what was unresolved is looked at: an edge the card pass resolved never changes.
+    Same rule as there (`_resolve_tok`): exact path, else a unique basename, inside the
+    reference's root (bare -> the card's own root, `name:path` -> that root). The card stays the
+    truth for its file: the edges come from its lines, they just have somewhere to point now.
+    Recovered deps go through their `#if` kind and the build flags like any card dep.
+    -> number of references placed."""
+    pending = graph.get("pending") or []
+    split = graph.get("ref_split")
+    if not pending or split is None:
+        return 0
+    nodes = graph["nodes"]
+    # one index over every node, per root (longest prefix first; '' = the default root)
+    prefixes = sorted({p for p in graph.get("prefixes", [""]) if p}, key=len, reverse=True)
+    ids_p, base_p = {}, {}
+    for i in nodes:
+        pre = next((p for p in prefixes if i.startswith(p)), "")
+        rel = i[len(pre):]
+        ids_p.setdefault(pre, set()).add(rel)
+        base_p.setdefault(pre, {}).setdefault(rel.split("/")[-1], []).append(rel)
+
+    def place(raw, nid):
+        pre, rest = split(raw, nid)
+        hit = _resolve_tok(rest, ids_p.get(pre, set()), base_p.get(pre, {}))
+        return pre + hit if hit else None
+
+    ev = flag_evaluator(flags) if flags else None
+    flag_info = graph.setdefault("flag_info", {"flags": list(flags or []), "dropped": [], "unknown": []})
+    placed, left = 0, []
+    new_deps = {}
+    for what, nid, raw, extra in pending:
+        tgt = place(raw, nid)
+        if tgt is None or tgt == nid:
+            left.append((what, nid, raw, extra))
+            continue
+        placed += 1
+        n = nodes[nid]
+        if what == "dep":
+            new_deps.setdefault(nid, []).append((tgt, edge_condition(extra), raw))
+        elif what == "pair":
+            if tgt not in n["pair"]:
+                n["pair"].append(tgt)
+        else:
+            n["seams"][extra]["target_id"] = tgt
+    placed_raw = set()
+    for nid, items in new_deps.items():
+        n = nodes[nid]
+        deps, conds, plain = set(), {}, set()
+        for tgt, cond, raw in items:
+            placed_raw.add((nid, raw))
+            if cond is None:
+                plain.add(tgt)
+            else:
+                conds[tgt] = f"{conds[tgt]} || {cond}" if tgt in conds else cond
+            deps.add(tgt)
+        for d in plain:
+            conds.pop(d, None)
+        _apply_flags(nid, deps, conds, ev, flag_info)
+        old = set(n["deps"])
+        old_conds = n.setdefault("dep_conds", {})
+        for d in deps:
+            if d in old and d not in old_conds:
+                continue                      # already a plain edge: stays plain
+            if d in old:                      # both conditional -> either condition
+                if d in conds:
+                    old_conds[d] = f"{old_conds[d]} || {conds[d]}"
+                else:
+                    old_conds.pop(d, None)
+            elif d in conds:
+                old_conds[d] = conds[d]
+            old.add(d)
+        n["deps"] = sorted(old)
+    graph["unresolved"] = [u for u in graph["unresolved"] if u not in placed_raw]
+    graph["pending"] = left
+    indeg = {i: 0 for i in nodes}
+    for n in nodes.values():
+        for d in n["deps"]:
+            if d in indeg:
+                indeg[d] += 1
+    graph["indeg"] = indeg
+    return placed
 
 
 def _apply_flags(nid, deps, conds, ev, flag_info):
@@ -1463,6 +1572,7 @@ def main():
             if not args.cards_only:
                 for r in roots.all:
                     add_source_nodes(graph, r.path, flags or None, r.prefix)
+                resolve_pending(graph, flags or None)
             r, abs_path = project_roots.locate(roots, want)
             if r is not None and (abs_path.exists() or os.path.isabs(want)):
                 want = r.prefix + project_roots.rel_in(r, abs_path)
@@ -1470,6 +1580,7 @@ def main():
             root = resolve_project_root(args.project_root)
             if root is not None:
                 add_source_nodes(graph, root, flags or None)
+                resolve_pending(graph, flags or None)
         center = _resolve_id(graph["nodes"], want)
         if not center:
             print(f"--file: '{args.file}' — no such card (need a root-relative path or a unique basename)",

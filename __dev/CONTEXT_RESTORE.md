@@ -3,6 +3,17 @@
 This file is about the tools and the template only. A downstream project's state (its plans,
 tracker, task) lives in that project's `__HQ/` — restore it from there, never from here.
 
+**State (2026-12-26):** in `main`, not pushed. Plan15 (REQ-026), part done:
+- single warm stamp on Blender 11.8 -> 7.0 s;
+- zone `--all` (`editors/transform`, 92 cards) 121 -> 28 s, through `core.bulk_scope`;
+- cards byte-identical.
+REQ-027 done in code (`graph --file`: card deps on files without cards, `resolve_pending`); waits for acceptance -> `DONE__`.
+Owner's focus: speed of zones and the graph of a zone (Blender is explored zone by zone), not batch mode.
+Plan15 next, by measurement:
+- `wants_file` over all ~20k files per card;
+- the index by folders (step 4).
+Lesson: a stdlib sampler thread lies (it samples at GIL releases); measure with function timers (Context §2a).
+
 **State (2026-12-25):** REQ-025 DONE on branch `req-025-multi-root` (not merged, not pushed):
 several named source roots in one HQ — `CONFIG__TOOLS.PROJECT_ROOTS` (schema 3), `project_roots.py`,
 cards of a root R in `<MAP_DIR>/R/`, cross-root refs `R:path` (card-format 1.7.0), get_codeblock
