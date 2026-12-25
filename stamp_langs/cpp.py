@@ -82,6 +82,20 @@ def _analysis(project_root, target_abs):
 
 
 def _decls(project_root, target_abs):
+    # Plan15 (zone stamp): inside a bulk run each file's declarations are computed once — a
+    # header included by many zone files was re-filtered (read + macro detection) per includer
+    from find_code_usage.core import bulk_memo
+    memo = bulk_memo()
+    if memo is None:
+        return _decls_fresh(project_root, target_abs)
+    key = ("cpp._decls", os.path.abspath(project_root), os.path.normcase(os.path.abspath(target_abs)))
+    hit = memo.get(key)
+    if hit is None:
+        hit = memo[key] = _decls_fresh(project_root, target_abs)
+    return hit
+
+
+def _decls_fresh(project_root, target_abs):
     an, scan = _analysis(project_root, target_abs)
     if an is None:
         return [], scan
@@ -115,6 +129,19 @@ def _methods(d, scan):
 
 def _header_decl_names(project_root, target_abs):
     """{name: header rel} for declarations of every in-tree header the file includes, transitively."""
+    from find_code_usage.core import bulk_memo
+    memo = bulk_memo()
+    if memo is None:
+        return _header_decl_names_fresh(project_root, target_abs)
+    key = ("cpp._header_decl_names", os.path.abspath(project_root),
+           os.path.normcase(os.path.abspath(target_abs)))
+    hit = memo.get(key)
+    if hit is None:
+        hit = memo[key] = _header_decl_names_fresh(project_root, target_abs)
+    return dict(hit)
+
+
+def _header_decl_names_fresh(project_root, target_abs):
     ci = _engine()
     tree = ci.tree_for(project_root)
     fwd = tree.forward()

@@ -1,5 +1,6 @@
 """Shared utilities and base classes for find_code_usage."""
 
+import contextlib
 import os
 import re
 from abc import ABC, abstractmethod
@@ -169,6 +170,45 @@ def _walk(top: str):
                 stack.append(os.path.join(top, name))
 
 
+# Plan15 (zone stamp): one bulk run (`make_interface_card --all`) stamps many cards over the SAME
+# tree; without this every card re-walked the whole root (Blender: ~0.6 s a card). Inside
+# `bulk_scope()` the tree is taken as unchanged: walks and per-file analyses are remembered for
+# the scope only. Outside it (single commands, tests that edit trees) nothing is remembered.
+_BULK: Optional[Dict] = None
+
+
+@contextlib.contextmanager
+def bulk_scope():
+    """Memo for one bulk run over an unchanged tree; nested scopes share the outer one."""
+    global _BULK
+    prev = _BULK
+    if prev is None:
+        _BULK = {}
+    try:
+        yield _BULK
+    finally:
+        _BULK = prev
+
+
+def bulk_memo() -> Optional[Dict]:
+    """The open bulk scope's memo dict, or None outside a scope (callers then compute afresh)."""
+    return _BULK
+
+
+def abspath_memo(p: str) -> str:
+    """os.path.abspath(p), remembered inside a bulk scope (a pure function of the string while the
+    cwd stays put): a zone run asks it for every tree file once per card."""
+    if _BULK is None:
+        return os.path.abspath(p)
+    m = _BULK.get("abspath")
+    if m is None:
+        m = _BULK["abspath"] = {}
+    r = m.get(p)
+    if r is None:
+        r = m[p] = os.path.abspath(p)
+    return r
+
+
 def collect_files(project_root: str, extensions: Set[str], test_dirs: List[str] = None,
                   tests_only: bool = False, listing: Optional[Listing] = None) -> List[str]:
     """Recursively collect files with given extensions under project_root.
@@ -181,9 +221,17 @@ def collect_files(project_root: str, extensions: Set[str], test_dirs: List[str] 
         listing: if given, filled with what the walk saw (`Listing`) — no extra disk calls
     """
     root_path = Path(project_root).resolve()
+    global _ROOT_BLACKLIST
+    memo_key = None
+    if _BULK is not None and listing is None:
+        memo_key = ("collect_files", str(root_path), frozenset(extensions),
+                    tuple(test_dirs or []), bool(tests_only))
+        hit = _BULK.get(memo_key)
+        if hit is not None:
+            _ROOT_BLACKLIST = hit[0]   # the same side effect the walk has
+            return list(hit[1])
     # existence checked once, not per walked directory (the tree doesn't change under one walk)
     test_paths = [tp for tp in (root_path / d for d in (test_dirs or [])) if tp.exists()]
-    global _ROOT_BLACKLIST
     _ROOT_BLACKLIST = _root_blacklist(str(root_path))
     result = []
     for dirpath, dirnames, filenames, entries in _walk(root_path):
@@ -222,6 +270,8 @@ def collect_files(project_root: str, extensions: Set[str], test_dirs: List[str] 
                             st.st_mtime_ns, st.st_size)
                     except OSError:
                         pass
+    if memo_key is not None:
+        _BULK[memo_key] = (_ROOT_BLACKLIST, list(result))
     return result
 
 
@@ -647,7 +697,7 @@ def scan_downstream(
     dynamic: Dict[str, Set[str]] = {}
 
     for fpath in all_files:
-        if os.path.abspath(fpath) == target_path_abs:
+        if abspath_memo(fpath) == target_path_abs:
             continue
         if wants is not None and not wants(fpath):
             continue

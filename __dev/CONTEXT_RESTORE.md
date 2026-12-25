@@ -134,6 +134,7 @@ T:/AgentsWork/venv/Scripts/python.exe test/test_glsl_env.py          # 6 PASS: n
 T:/AgentsWork/venv/Scripts/python.exe test/test_glsl_stamp.py        # 50/0 GLSL card stamp (REQ-021, synthetic)
 T:/AgentsWork/venv/Scripts/python.exe test/test_multi_root.py        # 0 failed: two named roots end to end (REQ-025, temp HQ)
 T:/AgentsWork/venv/Scripts/python.exe test/test_listing.py           # 4/4: scandir walk == os.walk, Listing answers == disk (Plan15)
+T:/AgentsWork/venv/Scripts/python.exe test/test_bulk_scope.py        # 3/3: --all memo scoped to the run, zone cards == single stamps (Plan15)
 T:/AgentsWork/venv/Scripts/python.exe test/sweep_invariants.py --quiet  # all 0 HIGH/LOW (2026-11-19); SIBLING = expected noise
 ```
 

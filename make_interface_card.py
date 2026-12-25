@@ -1229,20 +1229,24 @@ def _stamp_all(project_root_abs, force, language=None, discard_prose=False, reco
             return 0
     counts = {"new": 0, "merged": 0, "forced": 0, "blocked": 0, "error": 0}
     seam_hints = []
-    for abs_path in files:
-        rel = rel_path(abs_path, project_root_abs)
-        try:
-            status, rep = _stamp_to_file(project_root_abs, rel, _card_path(cards_dir, rel),
-                                          force, discard_prose, cards_dir)
-            counts[status] += 1
-            if status == "blocked":
-                sys.stderr.write(f"  BLOCKED {rel}: has prose ({rep['prose_blocks']} blocks); "
-                                  f"add --discard-prose to confirm --force here\n")
-            if rep.get("seam_hint"):
-                seam_hints.append(rel)
-        except Exception as e:  # один битый файл не должен валить весь проход
-            counts["error"] += 1
-            sys.stderr.write(f"  ERROR {rel}: {e}\n")
+    from find_code_usage.core import bulk_scope
+    # Plan15 (zone stamp): the tree is not changed by stamping (cards are .md under the cards
+    # dir), so one walk and one analysis per file serve every card of the run
+    with bulk_scope():
+        for abs_path in files:
+            rel = rel_path(abs_path, project_root_abs)
+            try:
+                status, rep = _stamp_to_file(project_root_abs, rel, _card_path(cards_dir, rel),
+                                              force, discard_prose, cards_dir)
+                counts[status] += 1
+                if status == "blocked":
+                    sys.stderr.write(f"  BLOCKED {rel}: has prose ({rep['prose_blocks']} blocks); "
+                                      f"add --discard-prose to confirm --force here\n")
+                if rep.get("seam_hint"):
+                    seam_hints.append(rel)
+            except Exception as e:  # один битый файл не должен валить весь проход
+                counts["error"] += 1
+                sys.stderr.write(f"  ERROR {rel}: {e}\n")
     sys.stderr.write(
         f"[make_interface_card] --all: {len(files)} files -> {counts['new']} new, "
         f"{counts['merged']} merged, {counts['forced']} forced, {counts['blocked']} blocked, "

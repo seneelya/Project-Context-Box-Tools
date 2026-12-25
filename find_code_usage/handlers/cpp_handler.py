@@ -13,7 +13,7 @@ import os
 import re
 from typing import Dict, List, Set, Tuple
 
-from ..core import LanguageHandler
+from ..core import LanguageHandler, abspath_memo
 from ..cpp_includes import CPP_EXTS, tree_for
 
 
@@ -37,11 +37,15 @@ class CppHandler(LanguageHandler):
     # -- scan_downstream hook: skip files that cannot reach the target without reading them
     def prepare(self, project_root: str, target_abs: str):
         self._project_root, self._target = project_root, target_abs
+        self._cur_reach = None   # Plan15: the reach of THIS target, looked up once, not per file
 
     def wants_file(self, fpath: str) -> bool:
         if not (self._project_root and self._target):
             return True
-        return os.path.abspath(fpath) in self._reach(self._project_root, self._target)
+        reach = getattr(self, "_cur_reach", None)
+        if reach is None:
+            reach = self._cur_reach = self._reach(self._project_root, self._target)
+        return abspath_memo(fpath) in reach
 
     def _reach(self, project_root, target_abs):
         key = (os.path.normcase(project_root), os.path.normcase(target_abs))
