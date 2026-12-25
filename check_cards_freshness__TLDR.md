@@ -7,6 +7,8 @@ LLM-readable output (no frames/emoji); exit 1 if anything is stale or orphaned.
 `--project-root` not given -> implicitly `CONFIG__TOOLS.PROJECT_ROOT` of this tool's own `__HQ` (must exist; missing config -> refuses, never a silent cwd; a RELATIVE value must still contain this tool). `@` -> same, explicit, unchecked. Literal path -> as given. Cards: `--cards-dir` > `CONFIG__TOOLS.MAP_DIR` (relative to `__HQ`) > `<root>/__map/`; an explicit `--project-root` always means `<root>/__map/` (Vision08). Freshness is per file, each in its OWN git (sources and cards may be two repos: `mode=src:git cards:git(own)`); a side outside git -> its mtime. Missing cards dir now says so distinctly from "no
 cards found" (empty dir).
 
+**Several roots (REQ-025, `CONFIG__TOOLS.PROJECT_ROOTS`):** no `--project-root` -> one block per root (`root=main`, `root=<name>`), each with its own git (sources and cards in different repos is the normal case there); exit 1 if any root has OUTDATED/ORPHAN. `--project-root @name` = that root alone. With one root the output is unchanged.
+
 ## Quick use
 ```
 check_cards_freshness.py                        # stale + orphan cards (root + MAP_DIR from config)

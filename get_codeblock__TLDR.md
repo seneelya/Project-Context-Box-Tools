@@ -12,6 +12,8 @@ functions, structures, interface blocks and global declarations.
 > `CONFIG__TOOLS.PROJECT_ROOT`), then cwd; found in BOTH (different files) -> the root wins + a
 > one-line warning, and the `File:` header shows the full path that was opened. So from anywhere:
 > `get_codeblock.py --file src/llama.cpp --outline` — no long paths needed.
+>
+> **Several roots (REQ-025, `CONFIG__TOOLS.PROJECT_ROOTS`):** no `--project-root` -> an absolute path picks its root, `name:path` names one, a relative path is looked up in the default root, then the others (a hit in several -> warning), then cwd; the root's own `CPP_STRIP_MACROS` / `CPP_WRAPPER_MACROS` apply. `--project-root @name` = that root.
 
 > **Dependencies:** Python (`.py`), Markdown (`.md`), plain text (`.txt`) and batch (`.bat`) are zero-dependency.
 > C/C++, C#, TypeScript/JS/TSX, CSS/SCSS, YAML, shell and PowerShell use tree-sitter grammars — see

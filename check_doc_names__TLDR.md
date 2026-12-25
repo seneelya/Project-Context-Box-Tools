@@ -6,6 +6,7 @@
 
 ```
 python __HQ/tools/check_doc_names.py __HQ/docs                 # sources: CONFIG__TOOLS.PROJECT_ROOT
+# several roots (CONFIG__TOOLS.PROJECT_ROOTS, REQ-025): names and paths are looked up in every root; `name:path` counts
 python __HQ/tools/check_doc_names.py __HQ/docs --root <src>    # another source root
 python __HQ/tools/check_doc_names.py some.md --hq <HQ>         # the HQ whose files a doc may name
 ```

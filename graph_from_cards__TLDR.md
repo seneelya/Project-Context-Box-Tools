@@ -7,6 +7,8 @@ then reason in your head (impact / chain / depth); no need to re-read cards.
 
 `--project-root` not given -> implicitly `CONFIG__TOOLS.PROJECT_ROOT` of this tool's own `__HQ` (must exist; missing config -> refuses, never a silent cwd; a RELATIVE value must still contain this tool). `@` -> same, explicit, unchecked. Literal path -> as given. Cards: `--cards-dir` > `CONFIG__TOOLS.MAP_DIR` (relative to `__HQ`) > `<root>/__map/`; an explicit `--project-root` always means `<root>/__map/` (Vision08).
 
+**Several roots (REQ-025, `CONFIG__TOOLS.PROJECT_ROOTS`):** no `--project-root` -> one graph over every root; ids of a non-default root are `name:path` (e.g. `blender:source/x.cc`), a bare reference resolves inside its card's own root, `name:path` in the named one; `--file` takes an absolute path of any root or `name:path`. `--project-root @` / `@name` = one root alone.
+
 ## Quick use
 ```
 graph_from_cards.py                           # tree view (default), both edge directions

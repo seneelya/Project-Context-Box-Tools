@@ -20,6 +20,7 @@ replace_in_files.py __map "*.md" --find "old heading" --with "new heading" --mat
 # --path/--mask flag form (identical to the positional form above):
 replace_in_files.py --path . --mask "*.py" --find "OLD" --with "NEW" --apply
 # @ = CONFIG__TOOLS.PROJECT_ROOT, only when written explicitly (never implicit):
+# @name = that root of CONFIG__TOOLS.PROJECT_ROOTS (REQ-025), also only when written explicitly
 replace_in_files.py --path @ --mask "*.md" --find "OLD" --with "NEW" --dry-run
 ```
 

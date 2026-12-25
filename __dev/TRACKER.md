@@ -352,3 +352,9 @@ ProjectStarter/memohood/hermes-filetools. → next: nothing queued.
 - ✅ Callout ищется во всём собственном теле секции (до первого подзаголовка, код в ``` пропускается); из нескольких — по типу: summary, info, note, любой другой, warning последним; при равенстве — первый. test_md_callout 25/25; check 169/0, golden 16/16, views 57/0. Полный sweep не гонялся (слово владелицы: долгий).
 - ✅ Конец сессии 2026-11-25: get_codeblock 0.11.0 -> 0.12.0 (REQ-024). Оба репо запушены. Не задеплоено никуда. REQ-024 ждёт приёмки -> `DONE__`.
 - ✅ REQ-024 переименован в `DONE__` (слово владелицы).
+
+## 2026-12-25 — REQ-025: несколько корней исходников в одном HQ
+
+- ✅ REQ-025 (ветка `req-025-multi-root`): `CONFIG__TOOLS.PROJECT_ROOTS` (схема 3), разбор в `project_roots.py`; корень выбирается по пути файла, `--project-root @имя` — явно; карточки корня R в `__map/R/`, ссылки между корнями `R:путь` (card-format 1.7.0); настройки по корню (`LANGUAGE`, `TEST_DIRS`, `BLACKLIST_DIRS`, `CPP_*`, `STAMP_DIRS`, `GLSL_*`, `DECL_BACKEND`). Без флагов по всем корням: graph, validate, freshness, bundle, check_doc_names; `--all` — только корень по умолчанию. get_codeblock 0.13.0. git-вызовы с `GIT_OPTIONAL_LOCKS=0` (чужой `.git/index` не трогаем).
+- ✅ Обратная совместимость: прежние тесты и golden — те же числа без правки ожидаемых данных (check 169/0, cardstamp 193/0, restamp 21/0, golden 16/16, cpp 150/0, name_resolver 55/0, views 57/0, glsl*, replace 22/22, pytest 82/0). Новый `test/test_multi_root.py` (временный HQ, фикстура `test/multirootSRC/`) — 0 failed. Ручная проверка на `y:\Agents\arena_lab\core` (только чтение): `test/human_test_commands_multi_root.txt`, снимок до/после совпал.
+- → open: слить ветку в `main` — по слову владельца; Vision08 (ProjectStarter) не дополнен; развёртывание в BlenderLikeMaya — владелец; скорость штампа на больших деревьях — отдельный REQ.

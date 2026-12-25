@@ -47,6 +47,29 @@ These steps are **mandatory**, not optional:
    path from `PROJECT_ROOT` first, then cwd (a hit in both -> warning). Explicit flags and absolute
    paths always win. Contract: ProjectStarter `__dev/vision/Vision08__hq-as-anchor.md` (on top of
    `__dev/vision/Vision01__path-and-flag-conventions.md`).
+3. **Several source roots** (REQ-025) — our own code AND a foreign core / fork / engine we study,
+   in one HQ with one copy of the tools: `PROJECT_ROOTS = {"blender": r"Y:\src\blender"}` (or
+   `{"path": ..., "LANGUAGE": "cpp", "STAMP_DIRS": [...]}` — a root's own settings) in
+   `CONFIG__TOOLS.py`. Not set -> everything above, unchanged.
+   - The default root is `PROJECT_ROOT`, named `main`: its cards stay in `MAP_DIR` with the same ids.
+     Another root R: cards in `<MAP_DIR>/R/`; a card names R's file from another root as `R:path`
+     (`blender:source/x.cc` — card-format 1.7.0, `CARD_FORMAT.ROOT_REF_SEP`); inside a root paths
+     stay bare.
+   - **Nothing to remember:** a file picks its root by its path — absolute -> the root holding it;
+     `R:path` -> R; relative -> the default root first, then the others (found in several -> a
+     warning naming them), then cwd (generic tools). `make_interface_card FILE --cards-dir <HQ>/__map`
+     writes a file of R to `<HQ>/__map/R/…`, never into R's own tree.
+   - **No flag = all roots** for the map tools: `graph_from_cards` (one graph, ids `R:path`),
+     `validate_cards` and `check_cards_freshness` (each root against its own tree and git, orphans
+     per root), `collect_card_bundle`. Exception: `make_interface_card --all` / `--stale` = the
+     default root only (a foreign tree is huge) — `--project-root @R --all` for another one.
+   - `--project-root @R` names one root (its cards folder, its settings); `@` = the default root;
+     `replace_in_files @R`. A literal `--project-root <path>` / `--cards-dir` = the old rules.
+   - A root may set `LANGUAGE`, `TEST_DIRS`, `BLACKLIST_DIRS`, `DECL_BACKEND`, `CPP_*`, `STAMP_DIRS`,
+     `GLSL_*` for itself; unset keys come from the shared config. Contradictions (the default root
+     named twice, nested roots, a root name that is a top-level folder of the default root, a
+     relative path) stop every tool with `Error: CONFIG__TOOLS: …` — never a silent pick.
+     Parsing: `project_roots.py`. Manual check: `test/human_test_commands_multi_root.txt`.
 
 This sequence is: TOOLS.md → `<tool>__TLDR.md` → execute tool. Do not skip step 1.
 
@@ -130,7 +153,8 @@ All CLI tools run from project root: `python __HQ/tools/<name>.py [args]`
 | File | One-liner |
 |------|-----------|
 | `CARD_FORMAT.py` | Card format contract: section names, deps columns, aliases — the schema cards must follow |
-| `CONFIG__TOOLS.py` | Per-project defaults: PROJECT_ROOT (sources), MAP_DIR + LOG_DIR (relative to the HQ), LANGUAGE, TEST_DIRS, DECL_BACKEND, C/C++: CPP_INCLUDE_DIRS / CPP_STRIP_MACROS / CPP_WRAPPER_MACROS / CPP_PAIRS, GLSL: GLSL_INCLUDE_DIRS / GLSL_HOST, STAMP_DIRS (zone of `--all`) |
+| `project_roots.py` | Several named source roots (REQ-025): which root a file belongs to, where its cards live, its own settings — imported by the tools |
+| `CONFIG__TOOLS.py` | Per-project defaults: PROJECT_ROOT (sources), PROJECT_ROOTS (optional: more source roots, REQ-025), MAP_DIR + LOG_DIR (relative to the HQ), LANGUAGE, TEST_DIRS, DECL_BACKEND, C/C++: CPP_INCLUDE_DIRS / CPP_STRIP_MACROS / CPP_WRAPPER_MACROS / CPP_PAIRS, GLSL: GLSL_INCLUDE_DIRS / GLSL_HOST, STAMP_DIRS (zone of `--all`) |
 
 Each CLI tool has a one-screen TLDR: `__HQ/tools/<name>__TLDR.md` (glance-and-apply examples).
 

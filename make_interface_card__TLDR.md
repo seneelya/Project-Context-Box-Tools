@@ -13,6 +13,8 @@ given by the slot's place (`__HQ/guides/Guide__MakeCard.md` Step 3); a one-line
 
 **`--project-root`** — card-tool rule. `--project-root` not given -> implicitly `CONFIG__TOOLS.PROJECT_ROOT` of this tool's own `__HQ` (must exist; missing config -> refuses, never a silent cwd; a RELATIVE value must still contain this tool). `@` -> same, explicit, unchecked. Literal path -> as given. Cards: `--cards-dir` > `CONFIG__TOOLS.MAP_DIR` (relative to `__HQ`) > `<root>/__map/`; an explicit `--project-root` always means `<root>/__map/` (Vision08). `--cards-dir D` with a single `<file>` and no `--out` writes `D/<file>.md`; with `--all` it is the target folder.
 
+**Several roots (REQ-025, `CONFIG__TOOLS.PROJECT_ROOTS`):** a single `<file>` picks its root by its path (absolute -> the root holding it; `name:path`; relative -> the default root first, a hit in several roots -> warning) and its card goes to that root's folder of the map — `--cards-dir <HQ>/__map` writes `<HQ>/__map/<name>/<file>.md`, never into the foreign tree. `--all` / `--stale` = the default root only; `--project-root @name --all` stamps another root (its own `LANGUAGE`, `STAMP_DIRS`, `CPP_*`). The card text is the same as with the old `--project-root <R> --cards-dir D`: paths inside one root stay bare; a link to another root's file (a runtime seam) is written by hand as `name:path` (card-format 1.7.0).
+
 ## Quick use  (copy, tweak, run)
 ```
 make_interface_card.py <f>.py --cards-dir <HQ>/__map          # stamp → write <HQ>/__map/<f>.py.md (<f> root-relative)

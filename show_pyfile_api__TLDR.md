@@ -7,6 +7,8 @@ for reading the code. Parses one `.py` file via stdlib `ast` and prints a compac
 writes, never crashes on valid Python. A relative path is looked up first under
 `CONFIG__TOOLS.PROJECT_ROOT`, then cwd (found in both -> root + a warning); absolute -> as is.
 
+Several roots (REQ-025, `CONFIG__TOOLS.PROJECT_ROOTS`): `name:path`, else the default root, then the other roots (a hit in several -> warning), then cwd.
+
 ## Quick use
 ```
 show_pyfile_api.py <path>/<file>.py         # public funcs/classes/methods + imports + docstring line

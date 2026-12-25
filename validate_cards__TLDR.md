@@ -6,6 +6,8 @@ exit 1 on any problem (so it gates in a loop). Independent of `make_interface_ca
 **Target:** `validate_cards.py [--cards-dir P] [--project-root P]` 
 `--project-root` not given -> implicitly `CONFIG__TOOLS.PROJECT_ROOT` of this tool's own `__HQ` (must exist; missing config -> refuses, never a silent cwd; a RELATIVE value must still contain this tool). `@` -> same, explicit, unchecked. Literal path -> as given. Cards: `--cards-dir` > `CONFIG__TOOLS.MAP_DIR` (relative to `__HQ`) > `<root>/__map/`; an explicit `--project-root` always means `<root>/__map/` (Vision08).
 
+**Several roots (REQ-025, `CONFIG__TOOLS.PROJECT_ROOTS`):** no `--project-root` -> every root, each card checked against its own root (orphans/pending too); cards of a non-default root are listed as `name:path` and live in `<MAP_DIR>/<name>/`; a `name:path` reference in File Path / Runtime seams Target resolves in that root. `--project-root @` = the default root alone, `@name` = that root alone.
+
 ## Quick use
 ```
 validate_cards.py                                           # cards from config (MAP_DIR), root from config

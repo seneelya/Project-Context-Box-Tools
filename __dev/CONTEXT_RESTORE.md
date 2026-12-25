@@ -3,6 +3,12 @@
 This file is about the tools and the template only. A downstream project's state (its plans,
 tracker, task) lives in that project's `__HQ/` — restore it from there, never from here.
 
+**State (2026-12-25):** REQ-025 DONE on branch `req-025-multi-root` (not merged, not pushed):
+several named source roots in one HQ — `CONFIG__TOOLS.PROJECT_ROOTS` (schema 3), `project_roots.py`,
+cards of a root R in `<MAP_DIR>/R/`, cross-root refs `R:path` (card-format 1.7.0), get_codeblock
+0.13.0. One-root configs behave as before (all tests/golden unchanged). Next (separate REQ): stamp
+speed on huge trees (88 s/card on Blender). Not deployed anywhere.
+
 **State (2026-11-25):** REQ-024 DONE in code, get_codeblock 0.12.0: md `--outline` shows a section's
 callout note (`reader/analyzers/md_callout.py`, CONTRACT Recipe C — the first Analyzer wired into the
 live map). Guides (Doc, DocSearch, Outline): a `> [!info]` note per section is mandatory. Pushed.
@@ -123,6 +129,7 @@ T:/AgentsWork/venv/Scripts/python.exe test/test_views.py             # 57/0
 T:/AgentsWork/venv/Scripts/python.exe test/test_glsl.py              # 6 files / 204 lines / 22 functions + mask adversarial checks (all synthetic)
 T:/AgentsWork/venv/Scripts/python.exe test/test_glsl_env.py          # 6 PASS: native missing / legacy / Windows+Linux artifacts / other platform / vendored
 T:/AgentsWork/venv/Scripts/python.exe test/test_glsl_stamp.py        # 50/0 GLSL card stamp (REQ-021, synthetic)
+T:/AgentsWork/venv/Scripts/python.exe test/test_multi_root.py        # 0 failed: two named roots end to end (REQ-025, temp HQ)
 T:/AgentsWork/venv/Scripts/python.exe test/sweep_invariants.py --quiet  # all 0 HIGH/LOW (2026-11-19); SIBLING = expected noise
 ```
 

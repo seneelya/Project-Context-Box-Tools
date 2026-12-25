@@ -70,6 +70,8 @@ agent often starts OUTSIDE the project). Relative `--file`: first under the root
 BOTH (different files) -> the root wins + a one-line warning. `@` -> explicitly the config value.
 Literal path -> used as given. Vision08 §5 (ProjectStarter `__dev/vision/`).
 
+**Several roots (REQ-025, `CONFIG__TOOLS.PROJECT_ROOTS`):** no `--project-root` -> the scan runs over the root that holds `--file` (absolute path, `name:path`, or relative: default root first), with that root's own `TEST_DIRS` / `BLACKLIST_DIRS`; `--project-root @name` names a root.
+
 Language priority: CLI `--language` → file extension (the handler that claims it) → config → `python`.
 Paths in output are always `/`-normalized (cross-platform, joinable with card File Path).
 Configure `TEST_DIRS` (relative paths) to define test directories; excluded from default
