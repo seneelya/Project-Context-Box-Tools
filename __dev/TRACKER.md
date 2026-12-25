@@ -363,3 +363,8 @@ ProjectStarter/memohood/hermes-filetools. → next: nothing queued.
 - → open: `check_doc_info.py` падает `UnicodeEncodeError` (cp1252), когда вывод с кириллицей идёт в трубу — нет `reconfigure(encoding="utf-8")`, как у других тулов; обход `PYTHONIOENCODING=utf-8`. Не чинил.
 - ✅ REQ-026: поправки внесены и закоммичен (слово владельца): дубль пунктов убран; «`--all` по зоне — десятки минут» исправлено (дерево строится раз на процесс); какие тулы ускорятся (`graph --file`, `find_code_usage`; не `validate_cards`); цель «~1 с» — для файлов без тысяч потребителей; гипотеза тёплых 12 с — `resolve`; идея владельца (база по коммиту и папкам) -> Plan15-Context §4.
 - ✅ `check_doc_info.py`, `check_doc_names.py`: вывод в utf-8 с `errors=replace` — кириллица в трубу больше не роняет `UnicodeEncodeError` (cp1252). Проверено руками на md с кириллицей через `| cat`; тестов у этих тулов нет.
+
+## 2026-12-26 — Plan15 (REQ-026): скорость штампа
+
+- ✅ Шаг 0 (ветка `plan15-stamp-speed`): сэмплирующий профиль тёплого штампа на Blender (только чтение, кэш во временной папке, `.git/index` и `git status` до/после те же). `transform_input.cc` 12.5 с: `isfile` в `_exists` 4.4 с (~29 600 промахов), `os.stat` у 11 833 файлов вне git в `fingerprint` 3.3 с, `os.walk` 1.7 с, `_decls` включённых заголовков 2.2 с; `resolve`/`relpath` ~0.15 с — гипотеза плана не подтвердилась. `DNA_object_types.h` (2 837 в reach) 15 с, из них чтение текстов включающих 4.1 с. Карточки прогонов совпадают байт в байт. Подробно — Plan15-Context §2a.
+- → open: порядок шагов 1+ — слово владельца (предложено: сначала `mtime+size` из `os.scandir` и `_exists` по листингу обхода).
