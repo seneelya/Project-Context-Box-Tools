@@ -1,0 +1,71 @@
+# ============================================================
+# HUMAN TEST COMMANDS — several named source roots in one HQ (REQ-025).
+# Second root: y:\Agents\arena_lab\core (C++, 13 .cpp + 13 .hpp) — READ ONLY: nothing is
+# written there (cards, __map/, caches); the git calls run with GIT_OPTIONAL_LOCKS=0.
+# Everything is written into a scratch HQ: $S below (any empty temp folder).
+# Automated version of the same checks (synthetic tree): py test/test_multi_root.py
+# ============================================================
+
+# --- setup (bash): a scratch HQ = a copy of the tools + a two-root config --------------------
+S=/d/Temp/mroot_manual            # any empty scratch folder
+T=<this tools repo>               # e.g. /t/AgentsWork/ProjectStarter/__HQ/tools
+mkdir -p $S/HQ/tools $S/HQ/__map
+cp -r $T/*.py $T/get_codeblock $T/find_code_usage $T/stamp_langs $T/seam_scanner $T/split_langs $S/HQ/tools/
+cp -r $T/test/pythonSRC $S/proj   # the default root: our own code (a Python fixture)
+cat > $S/HQ/tools/CONFIG__TOOLS.py <<'EOF'
+CONFIG_SCHEMA_VERSION = 3
+PROJECT_ROOT = r"D:\Temp\mroot_manual\proj"
+PROJECT_ROOTS = {"arena": {"path": r"y:\Agents\arena_lab\core", "LANGUAGE": "cpp",
+                           "CPP_INCLUDE_DIRS": ["include"]}}
+MAP_DIR = "__map"
+LANGUAGE = "python"
+TEST_DIRS = []
+BLACKLIST_DIRS = [".git", "__pycache__"]
+LOG_ENABLED_TOOLS = []
+LOG_DIR = "tools/_logs"
+EOF
+# before/after proof that the second root is untouched:
+(cd /y/Agents/arena_lab && find core -type f -printf '%p %s %T@\n' | sort; stat -c '%Y' .git/index) > $S/before.txt
+
+# --- a file of the second root: no --project-root, the root is picked by the path ------------
+# expect: outline of world.cpp (make_world, step, world_hash ...), no warning
+py $S/HQ/tools/get_codeblock.py --file "y:\Agents\arena_lab\core\src\world.cpp" --outline
+# expect: the same file by `root:path`; and a relative path found only in that root
+py $S/HQ/tools/get_codeblock.py --file arena:src/world.cpp --outline
+py $S/HQ/tools/get_codeblock.py --file src/world.cpp --outline
+
+# expect: "wrote $S/HQ/__map/arena/src/world.cpp.md"; includes as arena paths (include/arena/world.hpp)
+py $S/HQ/tools/make_interface_card.py "y:\Agents\arena_lab\core\src\world.cpp" --cards-dir $S/HQ/__map
+py $S/HQ/tools/make_interface_card.py arena:include/arena/world.hpp --cards-dir $S/HQ/__map
+# expect: a card of the default root, in the old place $S/HQ/__map/backends/_http.py.md
+py $S/HQ/tools/make_interface_card.py backends/_http.py --cards-dir $S/HQ/__map
+
+# expect: the whole second root stamped into $S/HQ/__map/arena/ (26 files, language cpp); no ORPHAN
+py $S/HQ/tools/make_interface_card.py --project-root @arena --all
+# expect: --all without a root = the default root only (Python), no ORPHAN for arena's cards
+py $S/HQ/tools/make_interface_card.py --all
+
+# --- the map over both roots ------------------------------------------------------------------
+# expect: "checked N cards, 0 with issues"; arena cards listed as arena:src/..., arena:include/...
+py $S/HQ/tools/validate_cards.py
+# expect: two blocks, root=main and root=arena (src:git = arena_lab's own git, cards:mtime)
+py $S/HQ/tools/check_cards_freshness.py
+# expect: the tree view shows backends/ and arena:src, arena:include; --file by an absolute path works
+py $S/HQ/tools/graph_from_cards.py --verbose 0
+py $S/HQ/tools/graph_from_cards.py --file "y:\Agents\arena_lab\core\include\arena\math.hpp"
+# expect: the bundle of arena:src/world.cpp with its deps (arena:include/arena/world.hpp ...)
+py $S/HQ/tools/collect_card_bundle.py arena:src/world.cpp
+# expect: who includes math.hpp — scanned in arena's own root
+py $S/HQ/tools/find_code_usage.py --file "y:\Agents\arena_lab\core\include\arena\math.hpp"
+
+# --- orphan of the second root ----------------------------------------------------------------
+cp $S/HQ/__map/arena/src/world.cpp.md $S/HQ/__map/arena/src/gone.cpp.md
+# expect: "arena:src/gone.cpp: - orphan: source file missing" ; freshness: ORPHAN under root=arena
+py $S/HQ/tools/validate_cards.py
+py $S/HQ/tools/check_cards_freshness.py
+rm $S/HQ/__map/arena/src/gone.cpp.md
+
+# --- the second root is untouched -------------------------------------------------------------
+(cd /y/Agents/arena_lab && find core -type f -printf '%p %s %T@\n' | sort; stat -c '%Y' .git/index) > $S/after.txt
+# expect: no output
+diff $S/before.txt $S/after.txt

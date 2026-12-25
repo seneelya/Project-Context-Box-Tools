@@ -58,6 +58,27 @@ def config_blacklist_dirs() -> Set[str]:
     return _config_blacklist_cache
 
 
+_ROOT_BLACKLIST = None   # REQ-025: BLACKLIST_DIRS of the root being walked, if it sets its own
+
+
+def _root_blacklist(project_root: str):
+    """BLACKLIST_DIRS a configured root sets for ITSELF (REQ-025) — it replaces the shared list
+    while that root is walked, like every per-root key; None when the root doesn't set it."""
+    try:
+        import project_roots  # noqa: PLC0415 — absent in a vendored copy -> nothing extra
+        r = project_roots.load().exact(project_root)
+    except ImportError:
+        return None
+    except SystemExit:
+        raise
+    except Exception:
+        return None
+    if r is None or "BLACKLIST_DIRS" not in r.overrides:
+        return None
+    return {str(e).replace("\\", "/").strip("/").split("/")[-1].strip()
+            for e in (r.overrides["BLACKLIST_DIRS"] or []) if isinstance(e, str)} - {"", ".", ".."}
+
+
 def collect_files(project_root: str, extensions: Set[str], test_dirs: List[str] = None, tests_only: bool = False) -> List[str]:
     """Recursively collect files with given extensions under project_root.
     
@@ -69,6 +90,8 @@ def collect_files(project_root: str, extensions: Set[str], test_dirs: List[str] 
     """
     root_path = Path(project_root).resolve()
     test_paths = [root_path / d for d in (test_dirs or [])]
+    global _ROOT_BLACKLIST
+    _ROOT_BLACKLIST = _root_blacklist(str(root_path))
     result = []
     for dirpath, dirnames, filenames in os.walk(root_path):
         dirnames[:] = [d for d in dirnames if should_include_dir(d)]
@@ -101,7 +124,7 @@ def should_include_dir(dirname: str) -> bool:
     """
     if dirname in EXCLUDED_DIRS:
         return False
-    if dirname in config_blacklist_dirs():
+    if dirname in (config_blacklist_dirs() if _ROOT_BLACKLIST is None else _ROOT_BLACKLIST):
         return False
     for suffix in EXCLUDED_SUFFIXES:
         if dirname.endswith(suffix):

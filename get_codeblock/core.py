@@ -23,7 +23,7 @@ from . import physical_lines
 # Bump on any change that affects OUTPUT FORMAT (columns, labels, flag semantics) —
 # gcb now has real external consumers (Hermes agents), so the CLI contract is no
 # longer a private implementation detail. See CONTRACT.md for what's covered.
-VERSION = "0.12.0"
+VERSION = "0.13.0"
 
 
 def normalize_path(p):
@@ -54,7 +54,21 @@ def load_config():
         from CONFIG__TOOLS import PROJECT_ROOT
         return {'PROJECT_ROOT': PROJECT_ROOT}
     except ImportError:
+        pass
+    roots = _roots()             # REQ-025: only PROJECT_ROOTS["main"] in the config
+    if roots is not None and roots.default is not None:
+        return {'PROJECT_ROOT': str(roots.default.path)}
+    return None
+
+
+def _roots():
+    """Named source roots of the HQ config (REQ-025), or None where `project_roots` is absent
+    (this package vendored into another program): then the old single-root behaviour."""
+    try:
+        import project_roots
+    except ImportError:
         return None
+    return project_roots.load()
 
 
 def parse_args():
@@ -157,6 +171,16 @@ def parse_args():
                     print("Error: --project-root @ requires CONFIG__TOOLS.PROJECT_ROOT, but it isn't set.", file=sys.stderr)
                     sys.exit(1)
                 value = default_root
+            elif value.startswith("@"):
+                # REQ-025: `@name` -> that configured root (project_roots; none in a vendored copy)
+                roots = _roots()
+                r = roots.by_name(value[1:]) if roots is not None else None
+                if r is None:
+                    known = ", ".join(roots.names()) if roots is not None else "none"
+                    print(f"Error: --project-root {value}: no such root in CONFIG__TOOLS (known: {known}).",
+                          file=sys.stderr)
+                    sys.exit(1)
+                value = str(r.path)
             project_root = value
             i += 2
         elif token == '--help':
@@ -563,6 +587,24 @@ def _main_impl():
     # path becomes absolute, so the 'File:' header shows exactly what was opened.
     file_path = args['file']
     base = args.get('project_root') or (config or {}).get('PROJECT_ROOT')
+    roots = _roots()
+    if roots is not None and roots.multi and not args.get('project_root'):
+        # REQ-025: absolute -> the root holding it; `name:path`; relative -> the default root,
+        # then the others (a hit in several -> the first + a warning), then cwd.
+        import project_roots
+        r, abs_path = project_roots.locate(roots, file_path)
+        if r is not None:
+            here = Path(file_path)
+            if (not is_absolute_path(file_path) and here.is_file() and not _same_file(here, abs_path)
+                    and roots.split(file_path)[0] is None):
+                print(f"Warning: '{file_path}' exists both under the project root and under cwd — "
+                      f"using {abs_path}; pass an absolute path for the other one.", file=sys.stderr)
+            file_path = str(abs_path)
+            project_roots.activate(r)
+        base = None
+    elif roots is not None:
+        import project_roots
+        project_roots.activate(roots.exact(base) if base else roots.default)
     if not is_absolute_path(file_path) and base:
         resolved = Path(base) / file_path
         if resolved.is_file():

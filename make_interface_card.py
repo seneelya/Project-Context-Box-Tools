@@ -32,7 +32,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import CARD_FORMAT as cf
 import seam_scanner
 import stamp_langs
-from graph_from_cards import (_cells, _is_sep, escape_cell, fold_by_folder, load_config_at, resolve_cards_dir,
+from graph_from_cards import (_cells, _is_sep, _named_root, card_files, escape_cell, fold_by_folder,
+                              load_config_at, multi_roots, other_roots_cards, own_roots, resolve_cards_dir,
                               resolve_project_root, split_cells)
 
 
@@ -1146,7 +1147,8 @@ def _stale_filter(project_root_abs, cards_dir, files):
     -> (files to stamp, number of zone files without a card)."""
     from check_cards_freshness import check
     from find_code_usage.core import rel_path
-    rep = check(Path(cards_dir), Path(project_root_abs))
+    skip = other_roots_cards(project_root_abs, cards_dir)
+    rep = check(Path(cards_dir), Path(project_root_abs), card_files(cards_dir, skip) if skip else None)
     outdated = {os.path.normcase(str(o["card"])) for o in rep["outdated"]}
     keep, missing = [], 0
     for f in files:
@@ -1164,7 +1166,7 @@ def _orphan_cards(cards_dir, project_root_abs):
     base = Path(cards_dir)
     if not base.is_dir():
         return out
-    for card in sorted(base.rglob("*.md")):
+    for card in card_files(base, other_roots_cards(project_root_abs, cards_dir)):
         node = card.relative_to(base).as_posix()[:-3]
         if not (Path(project_root_abs) / node).exists():
             out.append(card.relative_to(base).as_posix())
@@ -1349,6 +1351,28 @@ def _main_impl(record):
     project_root_abs = str(resolve_project_root(args.project_root))
     target_file = args.file_opt if args.file_opt is not None else args.file
 
+    # REQ-025: several roots in the config and none named -> a file picks its root by its path
+    # (absolute: the root holding it; `name:path`; relative: the default root first), and its
+    # card goes to that root's folder of the map. `--cards-dir <the map>` means the same map.
+    root_cards = None
+    roots = multi_roots(args.project_root, args.cards_dir)
+    if roots is not None and target_file and not args.all:
+        import project_roots
+        r, abs_path = project_roots.locate(roots, target_file, "[make_interface_card] ")
+        if r is not None:
+            project_root_abs = str(r.path)
+            target_file = project_roots.rel_in(r, abs_path)
+            root_cards = r.cards_dir
+    elif _named_root(args.project_root) is not None:
+        root_cards = resolve_cards_dir(args.cards_dir, args.project_root, project_root_abs)
+    try:
+        import project_roots
+        project_roots.activate(own_roots().exact(project_root_abs))
+    except SystemExit:
+        raise
+    except Exception:
+        pass
+
     if args.info_seams:
         record["mode"] = "info-seams"
         if not target_file:
@@ -1381,13 +1405,13 @@ def _main_impl(record):
     out = args.out
     if not out and args.cards_dir:
         rel = os.path.relpath(os.path.abspath(os.path.join(project_root_abs, target_file)), project_root_abs)
-        out = _card_path(os.path.abspath(args.cards_dir), rel.replace(os.sep, "/"))
+        out = _card_path(os.path.abspath(root_cards or args.cards_dir), rel.replace(os.sep, "/"))
     if not out:
         # Без --out — просто печать штемпеля в stdout (без merge: файла-цели нет).
         record["mode"] = "preview"
         report = {}
         # deps' `Why for importers:` come from the project's cards (read only)
-        cards_dir = resolve_cards_dir(args.cards_dir, args.project_root, project_root_abs)
+        cards_dir = root_cards or resolve_cards_dir(args.cards_dir, args.project_root, project_root_abs)
         print(build_card(project_root_abs, target_file, None, report, cards_dir))
         if report.get("seam_hint"):
             record["seam_hint"] = True

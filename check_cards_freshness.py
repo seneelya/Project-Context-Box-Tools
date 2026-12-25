@@ -28,13 +28,14 @@ merge (изменение файла прямо в merge-коммите, «evil 
 """
 
 import argparse
+import os
 import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 import CARD_FORMAT as cf
-from graph_from_cards import _cells, _is_sep, resolve_cards_dir, resolve_project_root
+from graph_from_cards import _cells, _is_sep, card_files, multi_roots, other_roots_cards, resolve_cards_dir, resolve_project_root
 
 # сколько коммитов на путь храним из обхода истории (для перечня у outdated-карточек)
 _HIST_CAP = 30
@@ -48,11 +49,17 @@ def get_mtime(path):
 # git
 # --------------------------------------------------------------------------- #
 
+# A reader never writes the repo it reads: `git status` refreshes `.git/index` on the side unless
+# optional locks are off (REQ-025: a second root may be a foreign tree we must not touch).
+_GIT_ENV = {**os.environ, "GIT_OPTIONAL_LOCKS": "0"}
+
+
 def _git(root, *args):
     try:
         proc = subprocess.run(
             ["git", "-c", "core.quotepath=off", "-C", str(root), *args],
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
+            env=_GIT_ENV,
         )
         return proc.returncode, proc.stdout
     except (OSError, subprocess.SubprocessError):
@@ -223,13 +230,15 @@ def _source_of(card, cards_dir, root):
     return root / card.relative_to(cards_dir).as_posix()[:-3]   # срезаем ровно хвостовой '.md'
 
 
-def check(cards_dir, root):
+def check(cards_dir, root, cards=None):
     """Свежесть попарно: для исходника и карточки — время по их СОБСТВЕННОМУ git (коммит; `%ct` —
     часы, поэтому сравнимо и между репо) или mtime, если стороны нет в git. Возвращает также
-    раскладку `layouts` — какие пары режимов встретились (для строки mode=)."""
+    раскладку `layouts` — какие пары режимов встретились (для строки mode=).
+    `cards` (REQ-025) — the card files to check (one root's, other roots' folders left out);
+    None -> every `*.md` under cards_dir, as before."""
     fresh, outdated, orphan, layouts = [], [], [], set()
     repos = _Repos()
-    for card in sorted(cards_dir.rglob("*.md")):
+    for card in (sorted(cards_dir.rglob("*.md")) if cards is None else cards):
         source = _source_of(card, cards_dir, root)
         if not source.exists():
             orphan.append(card)
@@ -354,14 +363,33 @@ def main():
 
     # REQ-002-B: корень НЕ угадывается из cards_dir.parent; каталог карточек — общий резолвер
     # card-тулов (Vision08: --cards-dir > MAP_DIR от __HQ > <root>/__map).
+    roots = multi_roots(args.project_root, args.cards_dir)
     project_root = resolve_project_root(args.project_root)
-    cards_dir = resolve_cards_dir(args.cards_dir, args.project_root, project_root)
+    cards_dir = roots.default.cards_dir if roots else resolve_cards_dir(args.cards_dir, args.project_root,
+                                                                         project_root)
     if not cards_dir.exists():
         # различаем «папки карточек по этому пути нет» от «карточек нет» (см. total==0 ниже) —
         # раньше эти два случая были неотличимы, оба читались как «карточек нет вообще».
         print(f"cards dir not found: {cards_dir}", file=sys.stderr)
         sys.exit(1)
-    result = check(cards_dir, project_root)
+    if roots:
+        # REQ-025: one block per root (each with its own git), exit 1 if any root has a finding
+        bad = False
+        for i, r in enumerate(roots.all):
+            if i:
+                print()
+            print(f"root={r.name}")
+            bad |= _report(r.cards_dir, r.path,
+                           check(r.cards_dir, r.path, roots.iter_cards(r)) if r.cards_dir.is_dir()
+                           else {"fresh": [], "outdated": [], "orphan": [], "layouts": set()})
+        sys.exit(1 if bad else 0)
+    skip = other_roots_cards(project_root, cards_dir)
+    result = check(cards_dir, project_root, card_files(cards_dir, skip) if skip else None)
+    sys.exit(1 if _report(cards_dir, project_root, result) else 0)
+
+
+def _report(cards_dir, project_root, result):
+    """Print one root's verdict (the old output, byte for byte). -> True when outdated/orphan."""
     mode = ",".join(f"src:{s} cards:{c}" for s, c in sorted(result["layouts"])) or "-"
     fresh, outdated, orphan = result["fresh"], result["outdated"], result["orphan"]
     total = len(fresh) + len(outdated) + len(orphan)
@@ -375,7 +403,7 @@ def main():
 
     if not total:
         print("no cards found")
-        sys.exit(0)
+        return False
 
     if outdated:
         print("\nOUTDATED (remake card):")
@@ -386,7 +414,7 @@ def main():
         for card in sorted(orphan):
             print(f"  {card.relative_to(cards_dir).as_posix()}")
 
-    sys.exit(1 if (outdated or orphan) else 0)
+    return bool(outdated or orphan)
 
 
 if __name__ == "__main__":

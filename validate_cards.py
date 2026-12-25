@@ -27,7 +27,7 @@ import sys
 from pathlib import Path
 
 import CARD_FORMAT as cf
-from graph_from_cards import build_graph, resolve_cards_dir, resolve_project_root, _cells, _is_sep, _DASH
+from graph_from_cards import build_graph, card_files, multi_roots, other_roots_cards, resolve_cards_dir, resolve_project_root, _cells, _is_sep, _DASH
 
 
 def _sections(lines):
@@ -65,7 +65,12 @@ def _entry_name(h4_line):
     return e.split("(")[0].split("=")[0].split(" ")[0].strip()
 
 
-def validate_card(path, cards_dir, unresolved_raw, project_root, seam_rows=None):
+def validate_card(path, cards_dir, unresolved_raw, project_root, seam_rows=None, ref_path=None):
+    """`ref_path(raw)` -> the source a dependency/seam reference names (REQ-025: `name:path` is in
+    another root); default `project_root / raw`, as before."""
+    if ref_path is None:
+        def ref_path(raw):
+            return None if project_root is None else project_root / raw
     issues = []
     pending = []   # File Path -> исходник есть, карточки пока нет (норм при поштучной сборке)
     seam_rows = seam_rows or []   # [{target, target_id, symbol, kind, shape, why}, ...] из build_graph()
@@ -149,7 +154,7 @@ def validate_card(path, cards_dir, unresolved_raw, project_root, seam_rows=None)
         # Исходник существует, а карточки-цели ещё нет -> «в очереди», НЕ ошибка:
         # при поштучной сборке зависимость на не-скарженный сосед — норма, не повод
         # выкидывать реальную строку deps. Настоящая ошибка — когда и исходника нет.
-        if project_root is not None and (project_root / raw).exists():
+        if ref_path(raw) is not None and ref_path(raw).exists():
             pending.append(raw)
         else:
             issues.append(f'File Path resolves to neither a card nor a source file: "{raw}"')
@@ -165,7 +170,7 @@ def validate_card(path, cards_dir, unresolved_raw, project_root, seam_rows=None)
         if not cf.is_valid_seam_shape(row["shape"]):
             issues.append(f"Runtime seams: invalid Shape '{row['shape']}' (target \"{target}\")")
         if row.get("target_id") is None and _looks_pathlike(target):
-            if project_root is not None and (project_root / target).exists():
+            if ref_path(target) is not None and ref_path(target).exists():
                 pending.append(target)
             else:
                 issues.append(f'Runtime seams: Target resolves to neither a card nor a source file: "{target}"')
@@ -232,31 +237,48 @@ def main():
                          "явно, без проверки. Литерал -> буквально.")
     args = ap.parse_args()
 
+    # REQ-025: several roots in the config and none named -> every root, each card against its own.
+    roots = multi_roots(args.project_root, args.cards_dir)
     # Корень: заданный руками флаг ГЛАВНЕЕ конфига; иначе CONFIG__TOOLS.PROJECT_ROOT.
     project_root = resolve_project_root(args.project_root)
     # Каталог карточек — общий резолвер card-тулов (Vision08: --cards-dir > MAP_DIR > <root>/__map).
-    cards_dir = resolve_cards_dir(args.cards_dir, args.project_root, project_root)
+    cards_dir = roots.default.cards_dir if roots else resolve_cards_dir(args.cards_dir, args.project_root,
+                                                                         project_root)
     if not cards_dir.exists():
         print(f"cards dir not found: {cards_dir}", file=sys.stderr)
         sys.exit(1)
 
     # рёбра/резолв берём из графа один раз (deps unresolved + Runtime seams, уже с target_id)
-    graph = build_graph(cards_dir)
+    skip = () if roots else other_roots_cards(project_root, cards_dir)
+    graph = build_graph(cards_dir, roots=roots, skip=skip)
     unresolved_by_card = {}
     for nid, raw in graph["unresolved"]:
         unresolved_by_card.setdefault(nid, []).append(raw)
 
-    cards = sorted(p for p in cards_dir.rglob("*.md") if "." in p.stem)
-    total = len(cards)
+    # (card path, its id, its cards dir, its root path, reference -> source)
+    if roots:
+        work = []
+        for r in roots.all:
+            def ref_path(raw, _r=r):
+                parts = raw.split()
+                rr, rest = roots.resolve_ref((parts[0] if parts else raw).strip(), _r)
+                return rr.path / rest
+            for p in roots.iter_cards(r):
+                if "." in p.stem:
+                    work.append((p, r.prefix + p.relative_to(r.cards_dir).as_posix()[:-3],
+                                 r.cards_dir, r.path, ref_path))
+    else:
+        work = [(p, p.relative_to(cards_dir).as_posix()[:-3], cards_dir, project_root, None)
+                for p in card_files(cards_dir, skip) if "." in p.stem]
+    total = len(work)
     bad = 0
     report = []
     pending_all = {}
     awaiting_all = {}
-    for p in cards:
-        nid = p.relative_to(cards_dir).as_posix()[:-3]
+    for p, nid, cdir, root, ref_path in work:
         seam_rows = graph["nodes"].get(nid, {}).get("seams", [])
         issues, pending, awaiting = validate_card(
-            p, cards_dir, unresolved_by_card.get(nid, []), project_root, seam_rows)
+            p, cdir, unresolved_by_card.get(nid, []), root, seam_rows, ref_path)
         if issues:
             bad += 1
             report.append((nid, issues))

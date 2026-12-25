@@ -47,6 +47,10 @@ Run with `--project-root test/<set>`.
   `#ifdef GGML_USE_*`-guarded includes, edges leaving the fixture, a transitive-only path impl→header,
   a build-generated missing header. Links and counts: `cppSRC/README.md` (Plan08).
 
+- **multirootSRC/** — a small SYNTHETIC C++ tree (`core/include/lab/*.hpp`, `core/src/*.cpp`,
+  `core/tools/gen.cpp`), the SECOND source root of `test_multi_root.py` (REQ-025: several named
+  roots in one HQ; the main root there is a copy of `pythonSRC/`). Links: `multirootSRC/README.md`.
+
 - **mdSRC/** — memohood cards (`capture.py.md`, `cli.py.md`). No import links (Markdown);
   for `get_codeblock` heading sections / `--outline` (the canonical "pull `## Public API`" case).
 

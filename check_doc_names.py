@@ -70,6 +70,21 @@ def config_root():
         return None, set()
 
 
+def config_roots():
+    """Every source root of CONFIG__TOOLS (REQ-025: PROJECT_ROOTS), each with its own skip names;
+    -> (roots [(Path, skip set)], the root names a doc may write as a `name:path` prefix)."""
+    sys.path.insert(0, str(TOOLS_DIR))
+    try:
+        import CONFIG__TOOLS as cfg
+        import project_roots
+        roots = project_roots.load(cfg)
+    except Exception:
+        return [], []
+    shared = set(getattr(cfg, 'BLACKLIST_DIRS', []) or [])
+    return ([(r.path, set(r.overrides.get('BLACKLIST_DIRS', shared) or [])) for r in roots.all],
+            roots.names() if roots.multi else [])
+
+
 def walk(base, skip, keep):
     for dp, dn, fn in os.walk(base):
         dn[:] = [d for d in dn if d not in skip]
@@ -142,16 +157,25 @@ more: check_doc_names__TLDR.md''')
     ap.add_argument('--no-skip', action='store_true', help='ignore CONFIG__TOOLS.DOC_SKIP')
     a = ap.parse_args()
     root, skip = config_root()
+    prefixes = []
     if a.root:
         root = Path(a.root)
+        trees = [(root, skip)]
+    else:
+        multi, prefixes = config_roots()       # REQ-025: several roots -> names from all of them
+        trees = multi if prefixes else [(root, skip)]
+        if prefixes:
+            root = multi[0][0]
     if root is None or not root.is_dir():
         print('no source root: pass --root or set CONFIG__TOOLS.PROJECT_ROOT', file=sys.stderr)
         return 2
     hq = Path(a.hq) if a.hq else TOOLS_DIR.parent
-    skip |= ALWAYS_SKIP
-    code = list(walk(root, skip, lambda f: Path(f).suffix.lower() in CODE_EXT or f == 'CMakeLists.txt'))
-    # paths may name generated files (build/*_spv.h): every file counts, only the words skip the blacklist
-    src_rel = [f.relative_to(root).as_posix() for f in walk(root, ALWAYS_SKIP, lambda f: True)]
+    code, src_rel = [], []
+    for base, sk in trees:
+        code += list(walk(base, sk | ALWAYS_SKIP,
+                          lambda f: Path(f).suffix.lower() in CODE_EXT or f == 'CMakeLists.txt'))
+        # paths may name generated files (build/*_spv.h): every file counts, only the words skip the blacklist
+        src_rel += [f.relative_to(base).as_posix() for f in walk(base, ALWAYS_SKIP, lambda f: True)]
     hq_rel = [f.relative_to(hq).as_posix() for f in walk(hq, {'.git', '__pycache__'}, lambda f: True)]
     stems = {Path(r).stem for r in src_rel + hq_rel}
     words = set()
@@ -160,14 +184,15 @@ more: check_doc_names__TLDR.md''')
             words.update(IDENT.findall(f.read_text(encoding='utf-8', errors='ignore')))
         except OSError:
             pass
-    print(f'ROUGH check: {len(code)} code files under {root}, files of {hq} '
+    under = ", ".join(str(b) for b, _ in trees)
+    print(f'ROUGH check: {len(code)} code files under {under}, files of {hq} '
           '(a name in a comment passes; math symbols alarm)')
     bad = 0
     for doc in files_of(a.paths, () if a.no_skip else config_skip()):
         text = doc.read_text(encoding='utf-8', errors='replace')
         ignore = set(' '.join(IGNORE_NOTE.findall(text)).split())
         doc_rel = [f.relative_to(doc.parent).as_posix() for f in walk(doc.parent, {'.git'}, lambda f: True)]
-        bases = [root, hq, doc.parent]
+        bases = [b for b, _ in trees] + [hq, doc.parent]
         seen, missing, paths = set(), [], []
         fence = False
         for n, line in enumerate(text.splitlines(), 1):
@@ -178,6 +203,9 @@ more: check_doc_names__TLDR.md''')
                 continue
             for tok in re.findall(r'`([^`\n]+)`', line):
                 tok = tok.strip()
+                head, colon, rest = tok.partition(':')
+                if colon and head in prefixes and rest:       # `blender:source/x.cc` (REQ-025)
+                    tok = rest
                 if is_file_token(tok):
                     if tok not in seen:
                         seen.add(tok)

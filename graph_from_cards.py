@@ -28,6 +28,7 @@
 """
 
 import argparse
+import os
 import json
 import re
 import sys
@@ -61,10 +62,15 @@ def resolve_project_root(cli_value):
     - `"@"` -> то же значение, явно, БЕЗ проверок — пользователь осознанно так решил;
     - литеральный путь -> буквально, без проверки.
     """
+    named = _named_root(cli_value)
+    if named is not None:
+        return named.path
     if cli_value is not None and str(cli_value) != "@":
         return Path(cli_value).resolve()
 
     cfg_root = getattr(own_config(), "PROJECT_ROOT", None) or None
+    if cfg_root is None and own_roots().default is not None:     # REQ-025: only PROJECT_ROOTS["main"]
+        cfg_root = str(own_roots().default.path)
 
     if str(cli_value) == "@":
         if cfg_root is None:
@@ -92,6 +98,61 @@ def resolve_project_root(cli_value):
             f"--project-root explicitly (a path, or @ to force this value anyway).\n")
         sys.exit(2)
     return root_abs
+
+
+def own_roots():
+    """Named source roots of this HQ's config (REQ-025, `project_roots.py`). One root without
+    `PROJECT_ROOTS`; a contradiction in the config -> error + exit 2."""
+    import project_roots
+    return project_roots.load(own_config()) if own_config() is not None else project_roots.Roots([])
+
+
+def _named_root(cli_value):
+    """`--project-root @name` -> that configured root (REQ-025); anything else -> None.
+    `@` alone stays the default root, as before. An unknown name -> error + exit 2."""
+    v = None if cli_value is None else str(cli_value)
+    if not v or not v.startswith("@") or v == "@":
+        return None
+    roots = own_roots()
+    r = roots.by_name(v[1:])
+    if r is None:
+        sys.stderr.write(f"Error: --project-root {v}: no root '{v[1:]}' in CONFIG__TOOLS "
+                         f"(known: {', '.join(roots.names()) or 'none'}).\n")
+        sys.exit(2)
+    return r
+
+
+def multi_roots(project_root_arg, cards_dir_arg=None):
+    """Roots to walk ALL of (REQ-025), or None for the old single-root run. All roots only when
+    the config has several and the call names none: no `--project-root`, and `--cards-dir` absent
+    or the configured map itself (`<HQ>/__map`, the documented spelling)."""
+    if project_root_arg is not None:
+        return None
+    roots = own_roots()
+    if not roots.multi:
+        return None
+    if cards_dir_arg and Path(cards_dir_arg).resolve() != roots.default.cards_dir.resolve():
+        return None
+    return roots
+
+
+def other_roots_cards(project_root, cards_dir):
+    """REQ-025: card folders of OTHER roots inside this root's cards dir (`<MAP_DIR>/<name>/`) —
+    a single-root walk (`--project-root @`, `@name`) leaves them out. Empty for a one-root config
+    or a cards dir that isn't the root's own: there everything under it is walked, as before."""
+    roots = own_roots()
+    if not roots.multi or project_root is None:
+        return []
+    r = roots.exact(project_root)
+    if r is None or Path(cards_dir).resolve() != r.cards_dir.resolve():
+        return []
+    return [s.resolve() for s in roots.skip_dirs(r)]
+
+
+def card_files(cards_dir, skip=()):
+    """`*.md` under cards_dir, sorted, minus the `skip` folders (other_roots_cards)."""
+    return sorted(p for p in Path(cards_dir).rglob("*.md")
+                  if not skip or not any(s in p.resolve().parents for s in skip))
 
 
 def hq_root():
@@ -123,6 +184,13 @@ def resolve_cards_dir(cards_dir_arg, project_root_arg, project_root):
        карточек относительны корню, чужой проект в нашей карте = каша);
     3. иначе (корень из конфига, в т.ч. `@`) -> `CONFIG__TOOLS.MAP_DIR` от штаба; ключа нет ->
        легаси `PROJECT_ROOT/__map`."""
+    named = _named_root(project_root_arg)
+    if named is not None:
+        # REQ-025: `@name` -> that root's own folder in the map; `--cards-dir <the map>` too
+        # (the map holds every root, `<MAP_DIR>/<name>/`), any other --cards-dir is literal.
+        if cards_dir_arg and Path(cards_dir_arg).resolve() != own_roots().default.cards_dir.resolve():
+            return Path(cards_dir_arg).resolve()
+        return named.cards_dir
     if cards_dir_arg:
         return Path(cards_dir_arg).resolve()
     if project_root_arg is not None and str(project_root_arg) != "@":
@@ -144,6 +212,15 @@ def load_config_at(root):
     import importlib.util
 
     own = own_config()
+    try:
+        roots = own_roots()
+        r = roots.exact(root)
+    except SystemExit:
+        raise
+    except Exception:
+        r = None
+    if r is not None:                      # REQ-025: a configured root -> its settings over ours
+        return roots.settings(r, own)
     own_root = getattr(own, "PROJECT_ROOT", None)
     if own_root:
         try:
@@ -449,24 +526,62 @@ def _resolve_tok(raw, ids, by_base):
     return cand[0] if len(cand) == 1 else None
 
 
-def build_graph(cards_dir, flags=None):
+def _parse_roots(roots):
+    """REQ-025: cards of every root. id = '<name>:<path>' outside the default root (bare inside
+    it, as before); the default root's walk leaves the other roots' folders (`<MAP_DIR>/<name>/`)
+    out. -> (parsed {id: card}, root of each id {id: Root}, per-root id sets, per-root by_base)."""
+    parsed, root_of, ids_r, base_r = {}, {}, {}, {}
+    for r in roots.all:
+        ids_r[r.name], base_r[r.name] = set(), {}
+        for p in roots.iter_cards(r):
+            if "." not in p.stem:
+                continue
+            c = parse_card(p, r.cards_dir)
+            rel = c["id"]
+            c["id"] = r.prefix + rel
+            parsed[c["id"]] = c
+            root_of[c["id"]] = r
+            ids_r[r.name].add(rel)
+            base_r[r.name].setdefault(rel.split("/")[-1], []).append(rel)
+    return parsed, root_of, ids_r, base_r
+
+
+def build_graph(cards_dir, flags=None, roots=None, skip=()):
     """-> {'nodes': {id: {summary, deps:[id], seams:[{target,target_id,symbol,kind,shape,why}]}},
     'indeg': {id:int}, 'unresolved': [(id, raw)]}.
 
     `seams` (Plan03/Vision07) — Runtime seams, зарезолвленные ОТДЕЛЬНО от deps: `target_id` —
     id карточки-цели, если Target похож на путь проекта и резолвится; None, если это свободный
-    текст вне проекта (внешний бинарник/шина/URL — не ошибка, просто без ребра, см. Vision07)."""
-    # карточка = '<name>.<ext>.md' (в stem есть точка); отсекает отчёты вроде _cards_summary_report.md
-    cards = [p for p in cards_dir.rglob("*.md") if "." in p.stem]
-    parsed = {}
-    for p in cards:
-        c = parse_card(p, cards_dir)
-        parsed[c["id"]] = c
+    текст вне проекта (внешний бинарник/шина/URL — не ошибка, просто без ребра, см. Vision07).
 
-    ids = set(parsed)
-    by_base = {}
-    for i in ids:
-        by_base.setdefault(i.split("/")[-1], []).append(i)
+    `roots` (REQ-025, `project_roots.Roots` with several roots) -> one graph over every root:
+    ids of a non-default root are `name:path`, a bare reference resolves inside the card's own
+    root, `name:path` inside the named one. None -> `cards_dir` alone, exactly as before
+    (`skip`: other roots' folders inside it, see other_roots_cards)."""
+    if roots is not None and roots.multi:
+        parsed, root_of, ids_r, base_r = _parse_roots(roots)
+
+        def resolve(raw, nid):
+            parts = raw.split()
+            tok = parts[0] if parts else raw
+            r, rest = roots.resolve_ref(tok.strip(), root_of[nid])
+            hit = _resolve_tok(rest, ids_r[r.name], base_r[r.name])
+            return r.prefix + hit if hit else None
+    else:
+        # карточка = '<name>.<ext>.md' (в stem есть точка); отсекает отчёты вроде _cards_summary_report.md
+        cards = [p for p in (card_files(cards_dir, skip) if skip else cards_dir.rglob("*.md")) if "." in p.stem]
+        parsed = {}
+        for p in cards:
+            c = parse_card(p, cards_dir)
+            parsed[c["id"]] = c
+
+        ids = set(parsed)
+        by_base = {}
+        for i in ids:
+            by_base.setdefault(i.split("/")[-1], []).append(i)
+
+        def resolve(raw, nid):
+            return _resolve_tok(raw, ids, by_base)
 
     ev = flag_evaluator(flags) if flags else None
     flag_info = {"flags": list(flags or []), "dropped": [], "unknown": []}
@@ -477,7 +592,7 @@ def build_graph(cards_dir, flags=None):
         conds = {}                               # dep -> #if expression; absent = unconditional
         plain = set()
         for raw, kind in zip(c["deps_raw"], c.get("deps_kind") or [""] * len(c["deps_raw"])):
-            resolved = _resolve_tok(raw, ids, by_base)
+            resolved = resolve(raw, nid)
             if not resolved:
                 unresolved.append((nid, raw))
                 continue
@@ -492,11 +607,11 @@ def build_graph(cards_dir, flags=None):
         _apply_flags(nid, deps, conds, ev, flag_info)
         deps.discard(nid)
         conds.pop(nid, None)
-        pair = [p for p in (_resolve_tok(r, ids, by_base) for r in c.get("pairs_raw", [])) if p and p != nid]
+        pair = [p for p in (resolve(r, nid) for r in c.get("pairs_raw", [])) if p and p != nid]
 
         seams = []
         for row in c["seams_raw"]:
-            target_id = _resolve_tok(row["target"], ids, by_base)
+            target_id = resolve(row["target"], nid)
             if target_id == nid:
                 target_id = None   # self-reference — не ребро, как и в deps (deps.discard(nid))
             seams.append({**row, "target_id": target_id})
@@ -526,12 +641,13 @@ def _apply_flags(nid, deps, conds, ev, flag_info):
             conds.pop(d)                # condition holds for this build -> plain edge
 
 
-def add_source_nodes(graph, project_root, flags=None):
+def add_source_nodes(graph, project_root, flags=None, prefix=""):
     """Plan09 step 4 (Vision10 §2): files WITHOUT cards join the graph as nodes (`card: False`),
     their edges straight from the source scan of each language that has one (registry hook
     `source_edges` — C/C++: the include tree). A carded file keeps its card's edges (the card
     is the truth for it). Used by `--file` so `used-by` is the whole tree, not just the zone;
     overview views and --discrepancies stay card-only (pending = "source without card" there).
+    `prefix` (REQ-025): ids of a non-default root are `name:path`.
     -> number of nodes added."""
     import stamp_langs
     langs = None
@@ -548,10 +664,12 @@ def add_source_nodes(graph, project_root, flags=None):
         except Exception:
             edges = None
         for src, targets in (edges or {}).items():
+            src = prefix + src
             if src in nodes:
                 continue
             deps, conds, plain = set(), {}, set()
             for tgt, cond in targets:
+                tgt = prefix + tgt
                 deps.add(tgt)
                 if cond is None:
                     plain.add(tgt)
@@ -1154,21 +1272,34 @@ def format_seams_mermaid(graph):
 Discrepancy = namedtuple("Discrepancy", "kind card ref pkg detail")
 
 
-def collect_discrepancies(graph, project_root):
+def collect_discrepancies(graph, project_root, roots=None):
     """Плоский список расхождений карты и дерева исходников (БЕЗ группировки):
     - orphan     — карточка есть, исходника нет;
     - pending    — dep-ссылка на реальный исходник, у которого ещё нет карточки;
     - unresolved — dep-ссылка не легла ни на карточку, ни на существующий исходник."""
     items = []
     nodes = graph["nodes"]
+    if roots is not None and roots.multi:           # REQ-025: each id against its own root
+        def src_of(nid):
+            return roots.source_of_id(nid)
+
+        def tok_path(nid, tok):
+            r, rest = roots.resolve_ref(tok, roots.root_of_id(nid)[0])
+            return r.path / rest
+    else:
+        def src_of(nid):
+            return None if project_root is None else project_root / nid
+
+        def tok_path(nid, tok):
+            return None if project_root is None else project_root / tok
     for nid in sorted(nodes):                       # orphan: карта без исходника
-        if project_root is not None and not (project_root / nid).exists():
+        if src_of(nid) is not None and not src_of(nid).exists():
             items.append(Discrepancy("orphan", nid, None, _top_pkg(nid),
                                      "card without source file"))
     for nid, raw in sorted(set(graph["unresolved"])):   # pending / unresolved
         parts = raw.split()
         tok = (parts[0] if parts else raw).strip().lstrip("./")
-        if project_root is not None and (project_root / tok).exists():
+        if tok_path(nid, tok) is not None and tok_path(nid, tok).exists():
             items.append(Discrepancy("pending", nid, raw, _top_pkg(nid),
                                      "dep on a source file that has no card yet"))
         else:
@@ -1268,15 +1399,23 @@ def main():
                     help="0 = только модули и связи (описания скрыты) | 1 = с описаниями (дефолт)")
     args = ap.parse_args()
 
+    # REQ-025: several roots in the config and none named -> one graph over all of them.
+    roots = multi_roots(args.project_root, args.cards_dir)
     # С явным --cards-dir корень нужен только --discrepancies — не требуем его зря (как и раньше).
-    cards_dir = (args.cards_dir.resolve() if args.cards_dir else
-                 resolve_cards_dir(None, args.project_root, resolve_project_root(args.project_root)))
+    if roots is not None:
+        cards_dir = roots.default.cards_dir
+    elif args.cards_dir and not str(args.project_root or "").startswith("@"):
+        cards_dir = args.cards_dir.resolve()
+    else:
+        cards_dir = resolve_cards_dir(args.cards_dir, args.project_root, resolve_project_root(args.project_root))
     if not cards_dir.exists():
         print(f"cards dir not found: {cards_dir}", file=sys.stderr)
         sys.exit(1)
 
     flags = [f for f in (args.flags or "").replace(" ", ",").split(",") if f]
-    graph = build_graph(cards_dir, flags or None)
+    skip = () if roots is not None or args.project_root is None else \
+        other_roots_cards(resolve_project_root(args.project_root), cards_dir)
+    graph = build_graph(cards_dir, flags or None, roots, skip)
     if not graph["nodes"]:
         print(f"no cards in {cards_dir}")
         sys.exit(0)
@@ -1291,7 +1430,7 @@ def main():
         return
 
     if args.discrepancies:
-        items = collect_discrepancies(graph, resolve_project_root(args.project_root))
+        items = collect_discrepancies(graph, None if roots else resolve_project_root(args.project_root), roots)
         multi, singles = split_components(graph["nodes"])
         bridges = _seam_bridges(graph["nodes"], multi, singles)
         # Наблюдение, не находка (см. format_discrepancies). В --json НЕ кладём:
@@ -1318,11 +1457,20 @@ def main():
         return
 
     if args.file:
-        if not args.cards_only:
+        want = args.file
+        if roots is not None:
+            import project_roots
+            if not args.cards_only:
+                for r in roots.all:
+                    add_source_nodes(graph, r.path, flags or None, r.prefix)
+            r, abs_path = project_roots.locate(roots, want)
+            if r is not None and (abs_path.exists() or os.path.isabs(want)):
+                want = r.prefix + project_roots.rel_in(r, abs_path)
+        elif not args.cards_only:
             root = resolve_project_root(args.project_root)
             if root is not None:
                 add_source_nodes(graph, root, flags or None)
-        center = _resolve_id(graph["nodes"], args.file)
+        center = _resolve_id(graph["nodes"], want)
         if not center:
             print(f"--file: '{args.file}' — no such card (need a root-relative path or a unique basename)",
                   file=sys.stderr)
@@ -1349,6 +1497,8 @@ def main():
         return
 
     disp = cards_dir.as_posix()   # полный путь к папке карточек (видно, откуда собрана карта)
+    if roots is not None:
+        disp += " + " + ", ".join(f"{r.name}={r.cards_dir.as_posix()}" for r in roots.all[1:])
     if args.view == "depth":
         print(termstyle.md(format_depth(graph, disp, args.edges, args.verbose)))
     else:

@@ -105,8 +105,33 @@ def main():
     # Resolve --project-root: not given -> CONFIG__TOOLS.PROJECT_ROOT if it exists, else cwd
     # (Vision08 §5: the agent often starts OUTSIDE the project); "@" -> config, explicitly;
     # literal -> as given.
-    if args.project_root is None:
+    # REQ-025: several roots in the config -> the file picks its root (absolute: the root holding
+    # it; `name:path`; relative: the default root first, then the others); `@name` names one.
+    test_dirs = CFG_TEST_DIRS
+    try:
+        import project_roots
+        roots = project_roots.load()
+    except ImportError:
+        roots = None
+    picked = None
+    if roots is not None and args.project_root and args.project_root.startswith("@") and args.project_root != "@":
+        picked = roots.by_name(args.project_root[1:])
+        if picked is None:
+            print(f"Error: --project-root {args.project_root}: no such root in CONFIG__TOOLS "
+                  f"(known: {', '.join(roots.names()) or 'none'}).", file=sys.stderr)
+            sys.exit(1)
+    elif roots is not None and roots.multi and args.project_root is None and args.file:
+        picked, abs_file = project_roots.locate(roots, args.file)
+        if picked is not None:
+            args.file = str(abs_file)
+    if picked is not None:
+        project_root = str(picked.path)
+        test_dirs = getattr(roots.settings(picked, CONFIG__TOOLS), "TEST_DIRS", CFG_TEST_DIRS)
+        project_roots.activate(picked)
+    elif args.project_root is None:
         cfg_abs = os.path.abspath(CFG_PROJECT_ROOT) if CFG_PROJECT_ROOT else None
+        if roots is not None and roots.default is not None and not CFG_PROJECT_ROOT:
+            cfg_abs = str(roots.default.path)          # only PROJECT_ROOTS["main"] in the config
         project_root = cfg_abs if cfg_abs and os.path.isdir(cfg_abs) else os.path.abspath(".")
     elif args.project_root == "@":
         if not CFG_PROJECT_ROOT:
@@ -210,7 +235,7 @@ def main():
 
     data, dynamic = scan_downstream(
         project_root, handler, target_names, target_path_abs, args.language,
-        bool(args.file), CFG_TEST_DIRS, args.tests_only,
+        bool(args.file), test_dirs, args.tests_only,
     )
     report.format_downstream(
         data, dynamic, project_root, verbose=args.verbose, symbol_filter=symbol_filter,

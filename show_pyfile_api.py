@@ -237,10 +237,26 @@ def _resolve_target(target):
     if path.is_absolute():
         return path
     try:
+        import project_roots
+        roots = project_roots.load()
+    except ImportError:
+        roots = None
+    if roots is not None and roots.multi:
+        # REQ-025: `name:path`, else the default root, then the other roots, then cwd
+        r, abs_path = project_roots.locate(roots, target, "[show_pyfile_api] ")
+        if r is None:
+            return path
+        if path.is_file() and roots.split(target)[0] is None and not path.resolve().samefile(abs_path):
+            print(f"[show_pyfile_api] warning: '{target}' exists both under the project root and under "
+                  f"cwd — using {abs_path}; pass an absolute path for the other one.", file=sys.stderr)
+        return abs_path.resolve()
+    try:
         import CONFIG__TOOLS
         root = getattr(CONFIG__TOOLS, "PROJECT_ROOT", None)
     except Exception:
         root = None
+    if not root and roots is not None and roots.default is not None:
+        root = str(roots.default.path)
     if not root or not (Path(root) / path).is_file():
         return path
     under_root = (Path(root) / path).resolve()

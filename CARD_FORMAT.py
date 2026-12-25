@@ -179,6 +179,16 @@ PRIVATE_OK_SUBSECTIONS = {REEXPORT_SUBSECTION, CONSUMED_SUBSECTION}
 DEPS_COLUMNS = ["Import", "File Path", "Symbols", "Kind"]
 EDGE_COLUMN = "File Path"     # из какой колонки берём рёбра графа (root-relative путь к файлу)
 IMPORT_KINDS = ["normal", "lazy", "conditional", "type"]
+
+# Reference to a file of ANOTHER source root (1.7.0, REQ-025; roots = CONFIG__TOOLS.PROJECT_ROOTS):
+# `<root>:<path from that root>`, e.g. `blender:source/blender/python/intern/bpy_rna.cc`. Allowed
+# wherever a card names a project file: the File Path column, a Runtime seams Target, a `pair:`
+# fact. Inside one root a path stays bare, as before (the stamp never writes a prefix: a link
+# across roots — Python -> C++ `bpy` — is a runtime seam the agent writes by hand). The prefix
+# counts only when it is a configured root name (>= 2 characters), so `http://x`, `C:\x` or
+# `std::x` stay plain text. Cards of a non-default root R live in `<MAP_DIR>/R/`; in the graph
+# their ids are `R:<path>` too. Parsing: `project_roots.Roots.split`.
+ROOT_REF_SEP = ":"
 # `conditional` may carry its condition: `conditional(GGML_USE_CUDA)` (C/C++ `#if` around the
 # include, Plan08). A `|` inside the cell is written `\|` (GitHub-markdown) — `A \|\| B`.
 
@@ -301,7 +311,8 @@ EMPTY = "(none)"
 # per slot, `<|Agent:NN … |>`).
 # 1.5.0 (REQ-021 p.4): Runtime seams Kind `twin`; optional free-text `## Other`, kept on re-stamp.
 # 1.6.0 (Plan14): optional `Why for importers:` line under the summary; importers' Why `(auto)`.
-VERSION = "1.6.0"
+# 1.7.0 (REQ-025): `<root>:<path>` — a reference to a file of another source root (ROOT_REF_SEP).
+VERSION = "1.7.0"
 
 _VERSION_RE = re.compile(r"^<!--\s*card-format:\s*(\S+)\s*-->\s*$")
 

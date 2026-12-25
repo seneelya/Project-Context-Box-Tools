@@ -339,12 +339,30 @@ def main():
     # has no notion of "the project", it's a universal utility) — never read config silently,
     # only when explicitly requested via "@"; a missing/incomplete config is a clean error, not
     # an uncaught traceback.
-    if path_val == "@":
+    if path_val and path_val.startswith("@") and path_val != "@":
+        # REQ-025: `@name` -> that root of CONFIG__TOOLS.PROJECT_ROOTS, named explicitly as well
+        try:
+            import project_roots
+            r = project_roots.load().by_name(path_val[1:])
+        except ImportError:
+            r = None
+        if r is None:
+            print(f"Error: --path {path_val}: no such root in CONFIG__TOOLS.PROJECT_ROOTS.", file=sys.stderr)
+            sys.exit(1)
+        folder = str(r.path)
+    elif path_val == "@":
         try:
             import CONFIG__TOOLS as cfg
             folder = getattr(cfg, "PROJECT_ROOT", None)
         except ImportError:
             folder = None
+        if not folder:
+            try:
+                import project_roots
+                d = project_roots.load().default
+                folder = str(d.path) if d is not None else None
+            except ImportError:
+                pass
         if not folder:
             print("Error: --path @ requires CONFIG__TOOLS.PROJECT_ROOT, but CONFIG__TOOLS.py "
                   "is missing or doesn't define it.", file=sys.stderr)

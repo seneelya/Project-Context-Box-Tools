@@ -301,13 +301,22 @@ _PRE_CACHE: Dict[str, bytes] = {}
 
 
 def _config_macros():
-    """`CPP_STRIP_MACROS` / `CPP_WRAPPER_MACROS` of the HQ config next to the tools, if any."""
+    """`CPP_STRIP_MACROS` / `CPP_WRAPPER_MACROS` of the HQ config next to the tools, if any —
+    the active root's own values first (REQ-025, `project_roots.activate`; a vendored copy of this
+    package without `project_roots` reads the shared keys, as before)."""
     try:
         import CONFIG__TOOLS as cfg
     except Exception:
         return [], []
-    return (list(getattr(cfg, "CPP_STRIP_MACROS", []) or []),
-            list(getattr(cfg, "CPP_WRAPPER_MACROS", []) or []))
+    strip = getattr(cfg, "CPP_STRIP_MACROS", []) or []
+    wraps = getattr(cfg, "CPP_WRAPPER_MACROS", []) or []
+    try:
+        import project_roots
+        strip = project_roots.active_setting("CPP_STRIP_MACROS", strip) or []
+        wraps = project_roots.active_setting("CPP_WRAPPER_MACROS", wraps) or []
+    except ImportError:
+        pass
+    return list(strip), list(wraps)
 
 
 RECOVER_ROUNDS = 20
@@ -337,12 +346,12 @@ def _recover(text: str) -> str:
 
 def preprocess_bytes(source: bytes) -> bytes:
     """`LangSpec.preprocess` for the C/C++ reader profile (tree-sitter parses the result)."""
-    key = hashlib.sha1(source).hexdigest()
+    strip, wraps = _config_macros()
+    key = hashlib.sha1(source + repr((strip, wraps)).encode("utf-8")).hexdigest()
     hit = _PRE_CACHE.get(key)
     if hit is not None:
         return hit
     text = source.decode("utf-8", "replace")
-    strip, wraps = _config_macros()
     out = _recover(prepare(text, strip, wraps)).encode("utf-8")
     if len(_PRE_CACHE) > 32:
         _PRE_CACHE.clear()

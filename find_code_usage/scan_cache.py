@@ -41,7 +41,10 @@ def source_version(path: str) -> str:
 
 def _git(root: str, *args: str) -> Optional[bytes]:
     try:
-        r = subprocess.run(["git", "-C", root, *args], capture_output=True, timeout=60)
+        # GIT_OPTIONAL_LOCKS=0: `git status` must not refresh the scanned repo's index (a reader
+        # never writes the tree it reads — REQ-025, a foreign second root)
+        r = subprocess.run(["git", "-C", root, *args], capture_output=True, timeout=60,
+                           env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"})
     except (OSError, subprocess.SubprocessError):
         return None
     return r.stdout if r.returncode == 0 else None

@@ -29,7 +29,7 @@ Our own paths (MAP_DIR, LOG_DIR) are relative to the HQ; explicit CLI flags alwa
 # regex, no import) from both the template and the target project's copy; a project whose
 # number is lower gets a STALE-CONFIG signal telling it which settings are missing — it
 # never merges automatically, only flags it. Bump this on any change to what's below.
-CONFIG_SCHEMA_VERSION = 2   # 2: MAP_DIR added; LOG_DIR anchored to the HQ
+CONFIG_SCHEMA_VERSION = 3   # 2: MAP_DIR added; LOG_DIR anchored to the HQ; 3: optional PROJECT_ROOTS
 
 
 def _resolve_root(candidates):
@@ -50,6 +50,29 @@ def _resolve_root(candidates):
 PROJECT_ROOT = _resolve_root([
     # "/project/<your-project>", r"C:\path\to\<your-project>"
 ]) or "."
+
+# ---------------------------------------------------------------------------
+# PROJECT_ROOTS (optional, REQ-025): SEVERAL source trees in one HQ — our own code plus a foreign
+# core / fork / engine we study and patch. Not set -> one root, PROJECT_ROOT, exactly as before.
+#
+#   PROJECT_ROOTS = {
+#       "main":    r"C:\path\to\<your-project>",          # = PROJECT_ROOT (or leave it out here)
+#       "blender": {"path": r"C:\src\blender",              # a path, or a dict: path + own settings
+#                   "LANGUAGE": "cpp", "STAMP_DIRS": ["source/blender/editors"]},
+#   }
+#
+# - The DEFAULT root is PROJECT_ROOT, named "main"; its cards stay in MAP_DIR with the same ids.
+#   Without PROJECT_ROOT, "main" must be in PROJECT_ROOTS; both set to different folders = error.
+# - Any other root R: cards in <MAP_DIR>/R/, and a card names a file of R from another root as
+#   `R:path` (CARD_FORMAT.ROOT_REF_SEP). Paths absolute; names >= 2 chars, not a top-level folder
+#   of the default root; roots never nested.
+# - A file picks its root by its path (no flag needed): absolute -> the root holding it; relative
+#   -> the default root first, then the others (a hit in several -> warning). `--project-root @R`
+#   names a root explicitly (cards: <MAP_DIR>/R/, settings: R's).
+# - A root may set its own LANGUAGE, TEST_DIRS, BLACKLIST_DIRS, DECL_BACKEND, CPP_INCLUDE_DIRS,
+#   CPP_STRIP_MACROS, CPP_WRAPPER_MACROS, CPP_PAIRS, STAMP_DIRS, GLSL_INCLUDE_DIRS, GLSL_HOST;
+#   a key it doesn't set comes from the shared value below. Details: TOOLS.md "Two roots".
+# ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
 # MAP_DIR: where the cards live, RELATIVE TO THE HQ (or absolute). "__map" -> <HQ>/__map.
