@@ -6,8 +6,12 @@ tracker, task) lives in that project's `__HQ/` — restore it from there, never 
 **State (2026-12-25):** REQ-025 DONE on branch `req-025-multi-root` (not merged, not pushed):
 several named source roots in one HQ — `CONFIG__TOOLS.PROJECT_ROOTS` (schema 3), `project_roots.py`,
 cards of a root R in `<MAP_DIR>/R/`, cross-root refs `R:path` (card-format 1.7.0), get_codeblock
-0.13.0. One-root configs behave as before (all tests/golden unchanged). Next (separate REQ): stamp
-speed on huge trees (88 s/card on Blender). Not deployed anywhere.
+0.13.0. One-root configs behave as before (all tests/golden unchanged). Merged into `main`
+(fast-forward), not pushed, not deployed anywhere.
+**Next task: `__dev/plans/Plan15__stamp-speed-index.md`** (REQ-026, stamp speed on huge trees,
+88 s/card on Blender) — read `__dev/plans/Plan15-Context__stamp-speed.md` FIRST (facts, code lines,
+measurements, the owner's per-folder git index idea). REQ-026 itself is another session's draft,
+uncommitted; edit it only on the owner's word.
 
 **State (2026-11-25):** REQ-024 DONE in code, get_codeblock 0.12.0: md `--outline` shows a section's
 callout note (`reader/analyzers/md_callout.py`, CONTRACT Recipe C — the first Analyzer wired into the
