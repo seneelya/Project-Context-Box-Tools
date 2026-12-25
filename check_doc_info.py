@@ -120,6 +120,13 @@ def files_of(args, skip=()):
 
 
 def main():
+    # A Windows console / pipe is cp1252 or cp1251: a heading in Cyrillic or a `—` crashed print with
+    # UnicodeEncodeError. utf-8 + replace, as in the other tools: never fail on output.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding='utf-8', errors='replace')
+        except Exception:
+            pass
     ap = argparse.ArgumentParser(
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description='Find markdown files whose sections lack their summary callouts (> [!info] ...).',

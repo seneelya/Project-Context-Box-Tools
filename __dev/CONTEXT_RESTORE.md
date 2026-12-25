@@ -10,8 +10,7 @@ cards of a root R in `<MAP_DIR>/R/`, cross-root refs `R:path` (card-format 1.7.0
 (fast-forward), not pushed, not deployed anywhere.
 **Next task: `__dev/plans/Plan15__stamp-speed-index.md`** (REQ-026, stamp speed on huge trees,
 88 s/card on Blender) — read `__dev/plans/Plan15-Context__stamp-speed.md` FIRST (facts, code lines,
-measurements, the owner's per-folder git index idea). REQ-026 itself is another session's draft,
-uncommitted; edit it only on the owner's word.
+measurements, the owner's per-folder git index idea). REQ-026 is committed with the corrections.
 
 **State (2026-11-25):** REQ-024 DONE in code, get_codeblock 0.12.0: md `--outline` shows a section's
 callout note (`reader/analyzers/md_callout.py`, CONTRACT Recipe C — the first Analyzer wired into the
