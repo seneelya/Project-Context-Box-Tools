@@ -363,10 +363,17 @@ class Tree:
         self._fwd: Optional[Dict[str, List[Tuple[str, Optional[str], int]]]] = None
         self._rev = None
         self._isfile: Dict[str, bool] = {}
+        # Plan15 step 1: relpath once per path (not per suffix candidate per include), and the
+        # suffix fallback once per spec — it depends on the spec and the file set only
+        self._relc: Dict[str, str] = {}
+        self._suffix_hits: Dict[str, List[str]] = {}
         self.cache_stats = (0, 0)   # (hits, misses) of the on-disk scan cache
 
     def rel(self, p: str) -> str:
-        return os.path.relpath(p, self.root).replace(os.sep, "/")
+        r = self._relc.get(p)
+        if r is None:
+            r = self._relc[p] = os.path.relpath(p, self.root).replace(os.sep, "/")
+        return r
 
     def _exists(self, p: str) -> bool:
         k = os.path.normcase(os.path.abspath(p))
@@ -396,10 +403,13 @@ class Tree:
                 return os.path.abspath(cand), "include-dir"
         # Fallback: a unique file in the tree whose path ends with the spec. Makes a tree without
         # CPP_INCLUDE_DIRS usable; ambiguity is reported, never guessed.
-        base = spec.rsplit("/", 1)[-1].lower()
-        suffix = "/" + spec.lower()
-        hits = [p for p in self.by_base.get(base, [])
-                if ("/" + self.rel(p).lower()).endswith(suffix)]
+        key = spec.lower()
+        hits = self._suffix_hits.get(key)
+        if hits is None:
+            base = key.rsplit("/", 1)[-1]
+            suffix = "/" + key
+            hits = self._suffix_hits[key] = [p for p in self.by_base.get(base, [])
+                                             if ("/" + self.rel(p).lower()).endswith(suffix)]
         if len(hits) == 1:
             return hits[0], "unique-suffix"
         if len(hits) > 1:
