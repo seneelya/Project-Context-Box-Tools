@@ -7,7 +7,7 @@ tracker, task) lives in that project's `__HQ/` — restore it from there, never 
 - single warm stamp on Blender 11.8 -> 7.0 s;
 - zone `--all` (`editors/transform`, 92 cards) 121 -> 28 s, through `core.bulk_scope`;
 - cards byte-identical.
-REQ-027 done in code (`graph --file`: card deps on files without cards, `resolve_pending`); waits for acceptance -> `DONE__`.
+REQ-027 done in code (`graph --file`: card deps on files without cards, `resolve_pending`); accepted, renamed `DONE__REQ-027_…`.
 Owner's focus: speed of zones and the graph of a zone (Blender is explored zone by zone), not batch mode.
 Plan15 next, by measurement:
 - `wants_file` over all ~20k files per card;

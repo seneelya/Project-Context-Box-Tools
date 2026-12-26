@@ -1,6 +1,6 @@
 # REQ-027 — `graph_from_cards --file`: у файла С карточкой пропадают все зависимости на файлы БЕЗ карточек
 
-**Status:** open (2026-12-26). Решать по правилам этого репозитория: `__HQ/START.md` ProjectStarter,
+**Status:** done (2026-12-26), merged into `main` (a661d9a) — see «Решение» at the end. Решать по правилам этого репозитория: `__HQ/START.md` ProjectStarter,
 `__HQ/tools/__dev/CONTEXT_RESTORE.md`, `CONTEXT_RESTORE_TOOLS.md`, `TRACKER.md`, `__HQ/tools/TOOLS.md`,
 `__HQ/HowTo__Test.md`. Ошибка была и до REQ-025 (однокорневой режим даёт то же самое).
 
