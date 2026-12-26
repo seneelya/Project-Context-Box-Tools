@@ -3,7 +3,7 @@
 This file is about the tools and the template only. A downstream project's state (its plans,
 tracker, task) lives in that project's `__HQ/` — restore it from there, never from here.
 
-**State (2026-12-26):** in `main`, not pushed. Plan15 (REQ-026), part done:
+**State (2026-12-26):** in `main`, pushed. REQ-026 accepted (owner checked on Blender: acceptable speed) -> `DONE__`; the rest of Plan15 is optional. Plan15 (REQ-026), part done:
 - single warm stamp on Blender 11.8 -> 7.0 s;
 - zone `--all` (`editors/transform`, 92 cards) 121 -> 28 s, through `core.bulk_scope`;
 - cards byte-identical.
