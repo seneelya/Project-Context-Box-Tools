@@ -12,7 +12,7 @@ Owner's focus: speed of zones and the graph of a zone (Blender is explored zone 
 Plan15 next, by measurement:
 - `wants_file` over all ~20k files per card;
 - the index by folders (step 4).
-Lesson: a stdlib sampler thread lies (it samples at GIL releases); measure with function timers (Context §2a).
+Probes (function timers, A/B, fact dumps): `__dev/probes/plan15/`. Handoff: end of Plan15. Lesson: a stdlib sampler thread lies (it samples at GIL releases); measure with function timers (Context §2a).
 
 **State (2026-12-25):** REQ-025 DONE on branch `req-025-multi-root` (not merged, not pushed):
 several named source roots in one HQ — `CONFIG__TOOLS.PROJECT_ROOTS` (schema 3), `project_roots.py`,

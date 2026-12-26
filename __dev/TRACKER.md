@@ -381,3 +381,4 @@ ProjectStarter/memohood/hermes-filetools. → next: nothing queued.
 - → open: приёмка REQ-027 -> `DONE__` и слияние в `main` — слово владельца.
 - ✅ Слиты в `main` (слово владельца): `plan15-stamp-speed` (fast-forward) и `req-027-graph-file` (merge). Не запушено.
 - ✅ REQ-027 переименован в `DONE__` (слово владельца). REQ-026 остаётся открытым: Plan15 сделан частично.
+- ✅ Конец сессии 2026-12-26 по ритуалу: validate/discrepancies/check_doc_info/check_doc_names (ProjectStarter: карточек нет, `__HQ/docs` чисто); замерные скрипты перенесены в `__dev/probes/plan15/`; HANDOFF в Plan15. `main` запушен. Не проверено вживую: развёрнутая копия в BlenderLikeMaya — старая (`edc0d52`), обновление — владелец.
